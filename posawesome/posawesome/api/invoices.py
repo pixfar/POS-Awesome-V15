@@ -180,7 +180,17 @@ def get_sales_invoices_list(
         mine_only=int(mine_only or 0),
     )
     if status:
-        filters.append([doctype, "status", "=", status])
+        # "Unpaid" KPI / filter should also catch discounted unpaid invoices.
+        if status == "Unpaid":
+            filters.append(
+                [doctype, "status", "in", ["Unpaid", "Unpaid and Discounted"]]
+            )
+        elif status == "Overdue":
+            filters.append(
+                [doctype, "status", "in", ["Overdue", "Overdue and Discounted"]]
+            )
+        else:
+            filters.append([doctype, "status", "=", status])
     if from_date:
         filters.append([doctype, "posting_date", ">=", from_date])
     if to_date:

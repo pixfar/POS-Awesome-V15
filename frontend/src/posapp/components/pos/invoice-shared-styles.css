@@ -960,6 +960,15 @@
 	--pos-stat-icon: "\F0996"; /* mdi-progress-clock */
 }
 
+.pos-list-stat[role="button"] {
+	cursor: pointer;
+}
+
+.pos-list-stat[role="button"]:hover,
+.pos-list-stat--active {
+	box-shadow: inset 0 0 0 2px var(--pos-stat-accent);
+}
+
 .pos-list-stat--success {
 	--pos-stat-accent: var(--pos-accent-green);
 	--pos-stat-tint: var(--pos-accent-green-tint);

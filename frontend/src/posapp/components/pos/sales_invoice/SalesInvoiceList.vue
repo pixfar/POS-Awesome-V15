@@ -31,6 +31,17 @@
 					<span class="pos-list-stat__label">{{ __("Paid") }}</span>
 					<strong class="pos-list-stat__value">{{ paidCount }}</strong>
 				</div>
+				<div
+					class="pos-list-stat pos-list-stat--warning"
+					:class="{ 'pos-list-stat--active': isUnpaidFilterActive }"
+					role="button"
+					tabindex="0"
+					@click="applyUnpaidFilter"
+					@keydown.enter.prevent="applyUnpaidFilter"
+				>
+					<span class="pos-list-stat__label">{{ __("Unpaid") }}</span>
+					<strong class="pos-list-stat__value">{{ unpaidCount }}</strong>
+				</div>
 				<div class="pos-list-stat pos-list-stat--warning">
 					<span class="pos-list-stat__label">{{ __("Overdue") }}</span>
 					<strong class="pos-list-stat__value">{{ overdueCount }}</strong>
@@ -520,7 +531,7 @@ import ListItemFilter from '../shared/ListItemFilter.vue';
 import { isPosAdmin } from '../../../utils/posWarehouseAccess';
 
 const OVERDUE_STATUSES = ['Overdue', 'Overdue and Discounted'];
-const RETIRED_STATUS_FILTERS = ['Unpaid', 'Unpaid and Discounted'];
+const UNPAID_STATUSES = ['Unpaid', 'Unpaid and Discounted'];
 const RETURN_STATUSES = ['Return', 'Credit Note Issued'];
 
 
@@ -709,6 +720,8 @@ export default {
 
 		const statusOptions = [
 			'Draft',
+			'Unpaid',
+			'Unpaid and Discounted',
 			'Partly Paid',
 			'Partly Paid and Discounted',
 			'Overdue',
@@ -810,6 +823,16 @@ export default {
 		});
 
 		const paidCount = computed(() => statusCounts.value['Paid'] || 0);
+		const unpaidCount = computed(() =>
+			UNPAID_STATUSES.reduce((sum, key) => sum + (statusCounts.value[key] || 0), 0),
+		);
+		const isUnpaidFilterActive = computed(() =>
+			UNPAID_STATUSES.includes(statusFilter.value),
+		);
+		const applyUnpaidFilter = () => {
+			statusFilter.value = statusFilter.value === 'Unpaid' ? null : 'Unpaid';
+			resetAndLoad();
+		};
 		const overdueCount = computed(() =>
 			OVERDUE_STATUSES.reduce((sum, key) => sum + (statusCounts.value[key] || 0), 0),
 		);
@@ -1004,9 +1027,6 @@ export default {
 
 		onMounted(() => {
 			loadSavedFilters();
-			if (RETIRED_STATUS_FILTERS.includes(statusFilter.value)) {
-				statusFilter.value = null;
-			}
 			loadItemGroups();
 			loadWarehouseOptions();
 			loadInvoices();
@@ -1058,6 +1078,9 @@ export default {
 			hasActiveFilters,
 			paginationLabel,
 			paidCount,
+			unpaidCount,
+			isUnpaidFilterActive,
+			applyUnpaidFilter,
 			overdueCount,
 			returnsCount,
 			loadInvoices,
