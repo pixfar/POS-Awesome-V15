@@ -134,6 +134,10 @@ def get_stock_entries_list(
 	from_date=None,
 	to_date=None,
 	warehouse=None,
+	item_code=None,
+	item_name=None,
+	item_group=None,
+	status=None,
 	remarks=None,
 	search=None,
 ):
@@ -193,6 +197,30 @@ def get_stock_entries_list(
 			)"""
 		)
 		values['permitted'] = tuple(permitted)
+	if item_code and item_code.strip():
+		conditions.append(
+			"""EXISTS (SELECT 1 FROM `tabStock Entry Detail` d
+			WHERE d.parent = se.name AND d.item_code = %(item_code)s)"""
+		)
+		values['item_code'] = item_code.strip()
+	if item_name and item_name.strip():
+		conditions.append(
+			"""EXISTS (SELECT 1 FROM `tabStock Entry Detail` d
+			WHERE d.parent = se.name AND d.item_name LIKE %(item_name)s)"""
+		)
+		values['item_name'] = f'%{item_name.strip()}%'
+	if item_group and item_group.strip():
+		conditions.append(
+			f"""EXISTS (SELECT 1 FROM `tabStock Entry Detail` d
+			INNER JOIN `tabItem` i ON i.name = d.item_code
+			WHERE d.parent = se.name AND i.item_group = %(item_group)s)"""
+		)
+		values['item_group'] = item_group.strip()
+	if status:
+		status_map = {'Draft': 0, 'Submitted': 1, 'Cancelled': 2}
+		if status in status_map:
+			conditions.append('se.docstatus = %(status_docstatus)s')
+			values['status_docstatus'] = status_map[status]
 	if remarks and remarks.strip():
 		conditions.append('se.remarks LIKE %(remarks)s')
 		values['remarks'] = f'%{remarks.strip()}%'

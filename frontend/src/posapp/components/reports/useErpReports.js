@@ -92,6 +92,11 @@ const reportGroups = [
 				icon: 'mdi-chart-bar',
 			},
 			{
+				title: 'Item Wise Monthly Sales Report',
+				name: 'Item Wise Monthly Sales Report',
+				icon: 'mdi-calendar-month-outline',
+			},
+			{
 				title: 'Warehouse Wise Top Selling Items Report',
 				name: 'Warehouse Wise Top Selling Items Report',
 				icon: 'mdi-finance',

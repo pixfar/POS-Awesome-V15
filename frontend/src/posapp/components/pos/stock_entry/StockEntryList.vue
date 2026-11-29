@@ -86,6 +86,44 @@
 					class="pos-themed-input pos-list-filter-field"
 					@update:model-value="resetAndLoad"
 				/>
+				<ListItemFilter
+					v-model="itemCodeFilter"
+					:label="__('Item Code')"
+					@update:model-value="resetAndLoad"
+				/>
+				<v-text-field
+					v-model="itemNameFilter"
+					:label="__('Item Name')"
+					density="compact"
+					variant="outlined"
+					hide-details
+					clearable
+					prepend-inner-icon="mdi-text-search"
+					class="pos-themed-input pos-list-filter-field"
+					@update:model-value="handleSearchUpdate"
+				/>
+				<v-autocomplete
+					v-model="itemGroupFilter"
+					:items="itemGroupOptions"
+					:label="__('Item Group')"
+					density="compact"
+					variant="outlined"
+					hide-details
+					clearable
+					class="pos-themed-input pos-list-filter-field"
+					@update:model-value="resetAndLoad"
+				/>
+				<v-select
+					v-model="statusFilter"
+					:items="statusOptions"
+					:label="__('Status')"
+					density="compact"
+					variant="outlined"
+					hide-details
+					clearable
+					class="pos-themed-input pos-list-filter-field"
+					@update:model-value="resetAndLoad"
+				/>
 				<v-text-field
 					v-model="remarksFilter"
 					:label="__('Remarks')"
@@ -262,6 +300,9 @@
 
 <script>
 import { ref, computed, onMounted } from 'vue';
+import { sortItemGroupsBanglaFirst } from '../../../utils/itemGroupSort';
+import { useListFilterPersistence } from '../../../composables/useListFilterPersistence';
+import ListItemFilter from '../shared/ListItemFilter.vue';
 import { useRouter } from 'vue-router';
 import format from '../../../format';
 import DateFilterField from '../shared/DateFilterField.vue';
@@ -279,7 +320,7 @@ const API = 'posawesome.posawesome.api.stock_entries';
 
 export default {
 	name: 'StockEntryList',
-	components: { DateFilterField, RowActionsMenu, ConfirmActionDialog, InvoiceExpandedDetail },
+	components: { DateFilterField, RowActionsMenu, ConfirmActionDialog, InvoiceExpandedDetail, ListItemFilter },
 	mixins: [format],
 	props: {
 		purpose: { type: String, required: true },
@@ -297,13 +338,35 @@ export default {
 		const fromDate = ref('');
 		const toDate = ref('');
 		const warehouseFilter = ref(null);
+		const itemCodeFilter = ref(null);
+		const itemNameFilter = ref('');
+		const itemGroupFilter = ref(null);
+		const statusFilter = ref(null);
 		const remarksFilter = ref('');
+		const itemGroupOptions = ref([]);
+		const statusOptions = ['Draft', 'Submitted', 'Cancelled'];
 		const { warehouseOptions, loadWarehouseOptions } = useWarehouseFilterOptions();
+
 		const isIssue = computed(() => props.purpose === 'Material Issue');
 		const basePath = computed(() => stockEntryBasePath(props.purpose));
 		let searchTimeout = null;
 
 		const page = ref(1);
+		const { loadSavedFilters, saveFilters, clearSavedFilters } = useListFilterPersistence(
+			`posa_filter_stock_entry_${props.purpose}`,
+			{
+				searchQuery,
+				fromDate,
+				toDate,
+				warehouseFilter,
+				itemCodeFilter,
+				itemNameFilter,
+				itemGroupFilter,
+				statusFilter,
+				remarksFilter,
+				page,
+			},
+		);
 		const pageSize = ref(10);
 		const hasMore = ref(false);
 		const totalQty = ref(0);
@@ -340,7 +403,17 @@ export default {
 			{ title: __('Actions'), key: 'actions', sortable: false, align: 'end', width: '48px' },
 		];
 
-		const hasActiveFilters = computed(() => Boolean(searchQuery.value || fromDate.value || toDate.value || warehouseFilter.value || remarksFilter.value));
+		const hasActiveFilters = computed(() => Boolean(
+			searchQuery.value ||
+			fromDate.value ||
+			toDate.value ||
+			warehouseFilter.value ||
+			itemCodeFilter.value ||
+			itemNameFilter.value ||
+			itemGroupFilter.value ||
+			statusFilter.value ||
+			remarksFilter.value,
+		));
 
 		const loadRecords = async () => {
 			listLoading.value = true;
@@ -363,6 +436,7 @@ export default {
 				hasMore.value = Boolean(message?.has_more);
 				totalQty.value = message?.total_qty || 0;
 				totalValue.value = message?.total_value || 0;
+				saveFilters();
 			} catch (e) {
 				console.error('Failed to load stock entries', e);
 				records.value = [];
@@ -392,7 +466,13 @@ export default {
 			fromDate.value = '';
 			toDate.value = '';
 			warehouseFilter.value = null;
+			itemCodeFilter.value = null;
+			itemNameFilter.value = '';
+			itemGroupFilter.value = null;
+			statusFilter.value = null;
 			remarksFilter.value = '';
+			page.value = 1;
+			clearSavedFilters();
 			resetAndLoad();
 		};
 
@@ -444,8 +524,22 @@ export default {
 			}
 		};
 
-		onMounted(() => {
-			loadWarehouseOptions();
+		const loadItemGroups = async () => {
+			try {
+				const { message } = await frappe.call({
+					method: 'frappe.client.get_list',
+					args: { doctype: 'Item Group', fields: ['name'], limit_page_length: 500 },
+				});
+				itemGroupOptions.value = sortItemGroupsBanglaFirst((message || []).map((row) => row.name));
+			} catch (e) {
+				console.error('Failed to load item groups', e);
+				itemGroupOptions.value = [];
+			}
+		};
+
+		onMounted(async () => {
+			loadSavedFilters();
+			await Promise.all([loadWarehouseOptions(), loadItemGroups()]);
 			loadRecords();
 		});
 
@@ -465,8 +559,14 @@ export default {
 			fromDate,
 			toDate,
 			warehouseFilter,
+			itemCodeFilter,
+			itemNameFilter,
+			itemGroupFilter,
+			statusFilter,
 			remarksFilter,
 			warehouseOptions,
+			itemGroupOptions,
+			statusOptions,
 			isIssue,
 			listHeaders,
 			hasActiveFilters,
