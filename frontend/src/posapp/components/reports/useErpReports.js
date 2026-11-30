@@ -229,6 +229,11 @@ const reportGroups = [
 				icon: 'mdi-package-variant-closed',
 			},
 			{
+				title: 'Products Movement Report',
+				name: 'Products Movement Report',
+				icon: 'mdi-swap-vertical',
+			},
+			{
 				title: 'Warehouse Wise Requisition Summary Report',
 				name: 'Warehouse Wise Requisition Summary Report',
 				icon: 'mdi-clipboard-list-outline',
