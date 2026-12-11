@@ -95,7 +95,7 @@ def _list(
 			doctype,
 			filters=[*filters, [doctype, 'docstatus', '=', 1]],
 			or_filters=or_filters,
-			fields=[f'sum({field}) as {field}' for field in sum_fields],
+			fields=[{'SUM': field, 'as': field} for field in sum_fields],
 			ignore_permissions=True,
 		)[0]
 		sums = {field: flt(sums.get(field)) for field in sum_fields}
@@ -233,7 +233,7 @@ def get_daily_production_list(from_date=None, to_date=None, search=None, page_st
 		for parent, count in frappe.get_all(
 			'Molding Daily Production Detail',
 			filters={'parent': ['in', [row.name for row in rows]], 'parenttype': DAILY_PRODUCTION},
-			fields=['parent', 'count(name) as count'],
+			fields=['parent', {'COUNT': 'name', 'as': 'count'}],
 			group_by='parent',
 			as_list=True,
 			ignore_permissions=True,

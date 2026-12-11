@@ -61,7 +61,7 @@ def _sum_not_cancelled(doctype, field, filters, or_filters):
 			doctype,
 			filters=filters,
 			or_filters=or_filters,
-			fields=[f'sum({field}) as total'],
+			fields=[{'SUM': field, 'as': 'total'}],
 			ignore_permissions=True,
 		)[0].total
 	)
@@ -323,7 +323,7 @@ def get_fund_transfers_list(
 		DOCTYPE,
 		filters=sum_filters,
 		or_filters=or_filters,
-		fields=['sum(paid_amount) as total'],
+		fields=[{'SUM': 'paid_amount', 'as': 'total'}],
 		ignore_permissions=True,
 		limit_page_length=1,
 	)

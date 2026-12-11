@@ -112,10 +112,10 @@ def _sum_invoice_doctype(doctype, company, start_date, end_date, warehouse, is_a
         doctype,
         filters=filters,
         fields=[
-            "sum(grand_total) as total",
-            "sum(outstanding_amount) as due",
-            "sum(discount_amount) as discount",
-            "count(name) as count",
+            {"SUM": "grand_total", "as": "total"},
+            {"SUM": "outstanding_amount", "as": "due"},
+            {"SUM": "discount_amount", "as": "discount"},
+            {"COUNT": "name", "as": "count"},
         ],
         ignore_permissions=True,
     )
@@ -257,8 +257,8 @@ def _collect_stock_qty(company, warehouse, is_admin):
         "Bin",
         filters={"warehouse": ["in", warehouses]},
         fields=[
-            "sum(actual_qty) as total_qty",
-            "sum(stock_value) as stock_purchase_value"
+            {"SUM": "actual_qty", "as": "total_qty"},
+            {"SUM": "stock_value", "as": "stock_purchase_value"},
         ],
     )
     
@@ -328,7 +328,7 @@ def _collect_production_plans(company, start_date, end_date, warehouse):
     rows = frappe.get_list(
         doctype,
         filters=filters,
-        fields=["workflow_state", "count(name) as count"],
+        fields=["workflow_state", {"COUNT": "name", "as": "count"}],
         group_by="workflow_state",
         ignore_permissions=True,
         limit_page_length=0,
@@ -362,7 +362,7 @@ def _collect_expenses(company, start_date, end_date, warehouse, is_admin):
     rows = frappe.get_all(
         doctype,
         filters=filters,
-        fields=["sum(grand_total) as total", "count(name) as count"],
+        fields=[{"SUM": "grand_total", "as": "total"}, {"COUNT": "name", "as": "count"}],
     )
     row = rows[0] if rows else {}
     return {"total": flt(row.get("total")), "count": cint(row.get("count"))}
@@ -433,7 +433,7 @@ def _collect_deposits(company, start_date, end_date, warehouse, is_admin):
     rows = frappe.get_all(
         doctype,
         filters=filters,
-        fields=["sum(amount) as total", "count(name) as count"],
+        fields=[{"SUM": "amount", "as": "total"}, {"COUNT": "name", "as": "count"}],
     )
     row = rows[0] if rows else {}
     return {"total": flt(row.get("total")), "count": cint(row.get("count"))}
@@ -467,7 +467,7 @@ def _collect_fund_transfers(company, start_date, end_date, warehouse):
     rows = frappe.get_all(
         "Payment Entry",
         filters=filters,
-        fields=["sum(paid_amount) as total", "count(name) as count"],
+        fields=[{"SUM": "paid_amount", "as": "total"}, {"COUNT": "name", "as": "count"}],
     )
     row = rows[0] if rows else {}
     return {"total": flt(row.get("total")), "count": cint(row.get("count"))}
@@ -570,7 +570,11 @@ def _collect_top_warehouses(company, start_date, end_date, is_admin, limit=5):
         rows = frappe.get_list(
             doctype,
             filters=filters,
-            fields=["set_warehouse as warehouse", "sum(grand_total) as amount", "count(name) as count"],
+            fields=[
+                "set_warehouse as warehouse",
+                {"SUM": "grand_total", "as": "amount"},
+                {"COUNT": "name", "as": "count"},
+            ],
             group_by="set_warehouse",
             ignore_permissions=True,
             limit_page_length=0,

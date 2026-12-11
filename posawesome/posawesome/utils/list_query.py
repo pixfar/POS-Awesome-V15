@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import frappe
+from frappe.query_builder import DocType
+from frappe.query_builder.functions import Count
 from frappe.utils import cint
 
 
@@ -20,16 +22,13 @@ def count_distinct(
 	Replaces ``len(frappe.get_list(..., limit_page_length=0))``, which pulls
 	every matching name into Python and stalls list pages on large tables.
 	"""
-	table_field = (
-		f"count(distinct `tab{doctype}`.{distinct_field}) as total"
-		if "." not in distinct_field and not distinct_field.startswith("`")
-		else f"count(distinct {distinct_field}) as total"
-	)
+	field_name = distinct_field.split(".")[-1].strip("`")
+	count_expr = Count(DocType(doctype)[field_name]).distinct().as_("total")
 	rows = frappe.get_list(
 		doctype,
 		filters=filters,
 		or_filters=or_filters,
-		fields=[table_field],
+		fields=[count_expr],
 		ignore_permissions=True,
 		limit_page_length=1,
 	)

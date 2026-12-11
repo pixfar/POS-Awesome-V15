@@ -77,7 +77,7 @@ def _sum_not_cancelled(doctype, field, filters, or_filters):
 			doctype,
 			filters=filters,
 			or_filters=or_filters,
-			fields=[f'sum({field}) as total'],
+			fields=[{'SUM': field, 'as': 'total'}],
 			ignore_permissions=True,
 		)[0].total
 	)
@@ -91,7 +91,7 @@ def _sum_not_cancelled_list(doctype, field, filters, or_filters):
 		doctype,
 		filters=sum_filters,
 		or_filters=or_filters,
-		fields=[f'sum(`tab{doctype}`.{field}) as total'],
+		fields=[{'SUM': field, 'as': 'total'}],
 		ignore_permissions=True,
 		limit_page_length=1,
 	)

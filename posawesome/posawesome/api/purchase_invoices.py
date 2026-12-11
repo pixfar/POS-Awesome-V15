@@ -157,7 +157,7 @@ def get_purchase_drafts(search=None, limit=50):
 		frappe.get_all(
 			"Purchase Invoice Item",
 			filters={"parent": ["in", [r.name for r in rows]], "parenttype": "Purchase Invoice"},
-			fields=["parent", "count(name) as n"],
+			fields=["parent", {"COUNT": "name", "as": "n"}],
 			group_by="parent",
 			as_list=True,
 			ignore_permissions=True,

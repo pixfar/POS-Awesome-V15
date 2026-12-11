@@ -302,6 +302,9 @@ def get_sales_invoices_list(
 
     total = count_distinct(doctype, filters=filters, or_filters=or_filters)
 
+    from frappe.query_builder import DocType
+    from frappe.query_builder.functions import Count
+
     status_filters = [f for f in filters if not (f[0] == doctype and f[1] == "status")]
     status_counts = {
         row.status: row.count
@@ -311,7 +314,7 @@ def get_sales_invoices_list(
             or_filters=or_filters,
             fields=[
                 f"`tab{doctype}`.status as status",
-                f"count(distinct `tab{doctype}`.name) as count",
+                Count(DocType(doctype).name).distinct().as_("count"),
             ],
             group_by=f"`tab{doctype}`.status",
             ignore_permissions=True,

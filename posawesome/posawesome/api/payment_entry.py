@@ -547,6 +547,9 @@ def get_payment_entries_list(
 
     total = count_distinct(doctype, filters=filters, or_filters=or_filters)
 
+    from frappe.query_builder import DocType
+    from frappe.query_builder.functions import Count
+
     type_filters = [f for f in filters if not (f[0] == doctype and f[1] == "payment_type")]
     type_counts = {
         row.payment_type: row.count
@@ -554,7 +557,7 @@ def get_payment_entries_list(
             doctype,
             filters=type_filters,
             or_filters=or_filters,
-            fields=["payment_type", "count(distinct name) as count"],
+            fields=["payment_type", Count(DocType(doctype).name).distinct().as_("count")],
             group_by="payment_type",
             ignore_permissions=True,
             limit_page_length=0,
@@ -565,7 +568,7 @@ def get_payment_entries_list(
         doctype,
         filters=filters,
         or_filters=or_filters,
-        fields=["sum(paid_amount) as total"],
+        fields=[{"SUM": "paid_amount", "as": "total"}],
         ignore_permissions=True,
     )
     total_amount = flt(total_amount[0].total) if total_amount else 0

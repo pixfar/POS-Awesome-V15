@@ -47,7 +47,11 @@ def get_delivery_statuses(names):
 	totals = frappe.db.get_all(
 		"Sales Invoice Item",
 		filters={"parent": ["in", names]},
-		fields=["parent", "sum(qty) as total_qty", "sum(delivered_qty) as total_delivered"],
+		fields=[
+			"parent",
+			{"SUM": "qty", "as": "total_qty"},
+			{"SUM": "delivered_qty", "as": "total_delivered"},
+		],
 		group_by="parent",
 	)
 	returned_totals = get_returned_qty_totals("Sales Invoice", names)

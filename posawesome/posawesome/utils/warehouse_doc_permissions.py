@@ -650,7 +650,7 @@ def get_material_transfer_permission_query(user, doctype=None):
 
 def has_requisition_permission(doc, ptype='read', user=None, debug=False):
 	if not user_has_warehouse_restrictions(user):
-		return None
+		return True
 	return user_can_read_warehouse_doc(
 		doc,
 		'source_warehouse',
@@ -661,7 +661,7 @@ def has_requisition_permission(doc, ptype='read', user=None, debug=False):
 
 def has_material_transfer_permission(doc, ptype='read', user=None, debug=False):
 	if not user_has_warehouse_restrictions(user):
-		return None
+		return True
 	return user_can_read_warehouse_doc(
 		doc,
 		'from_warehouse',
@@ -760,7 +760,7 @@ def has_stock_entry_permission(doc, ptype='read', user=None, debug=False):
 	in from someone else's."""
 	warehouses = get_stock_entry_warehouses(user)
 	if warehouses is None:
-		return None
+		return True
 	allowed = set(warehouses)
 	sources, targets = _stock_entry_warehouse_sides(doc)
 

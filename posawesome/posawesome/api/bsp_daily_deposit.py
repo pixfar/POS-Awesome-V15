@@ -42,7 +42,7 @@ def _sum_not_cancelled(doctype, field, filters, or_filters):
 			doctype,
 			filters=filters,
 			or_filters=or_filters,
-			fields=[f'sum({field}) as total'],
+			fields=[{'SUM': field, 'as': 'total'}],
 			ignore_permissions=True,
 		)[0].total
 	)
@@ -258,7 +258,7 @@ def get_daily_deposits_list(
 		DOCTYPE,
 		filters=filters,
 		or_filters=or_filters,
-		fields=['count(name) as total'],
+		fields=[{'COUNT': 'name', 'as': 'total'}],
 		ignore_permissions=True,
 	)[0].total
 

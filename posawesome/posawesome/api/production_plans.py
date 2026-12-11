@@ -401,6 +401,9 @@ def get_production_plans_list(
 
 	total = count_distinct(doctype, filters=filters, or_filters=or_filters)
 
+	from frappe.query_builder import DocType
+	from frappe.query_builder.functions import Count
+
 	status_filters = [f for f in filters if not (f[0] == doctype and f[1] == 'workflow_state')]
 	status_counts = {
 		row.workflow_state: row.count
@@ -408,7 +411,7 @@ def get_production_plans_list(
 			doctype,
 			filters=status_filters,
 			or_filters=or_filters,
-			fields=['workflow_state', 'count(distinct name) as count'],
+			fields=['workflow_state', Count(DocType(doctype).name).distinct().as_('count')],
 			group_by='workflow_state',
 			ignore_permissions=True,
 			limit_page_length=0,
