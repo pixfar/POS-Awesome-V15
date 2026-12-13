@@ -1,0 +1,17 @@
+{# Hide empty desk chrome as soon as body starts when landing on /posapp. #}
+<script>
+	(function () {
+		try {
+			if (/\/posapp(?:\/|$)/i.test(location.pathname || "")) {
+				document.documentElement.classList.add("posa-booting");
+			}
+		} catch (e) {}
+	})();
+</script>
+<div class="centered splash" id="posa-frappe-splash">
+	<img
+		src="{{ splash_image or "/assets/frappe/images/frappe-framework-logo.svg" }}"
+		style="width: auto; max-width: 200px;"
+		alt=""
+	/>
+</div>

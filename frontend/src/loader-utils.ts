@@ -1,4 +1,45 @@
-const DEFAULT_POSAPP_BASE_PATH = "/app/posapp";
+const APP_POSAPP_BASE_PATH = "/app/posapp";
+const DESK_POSAPP_BASE_PATH = "/desk/posapp";
+const DEFAULT_POSAPP_BASE_PATH = APP_POSAPP_BASE_PATH;
+
+/**
+ * Resolve the Vue router base from the live URL.
+ *
+ * Frappe v16:
+ * - Desk lives under /desk ( /app/* permanently redirects to /desk/* ).
+ * - default_app writes a shell into the URL, e.g.
+ *   /desk/posawesome/posapp/overview. That shell must stay; stripping it
+ *   fights write_shell_into_url and hard-reloads forever.
+ */
+export function getPosAppBasePath(
+	pathname = typeof window !== "undefined"
+		? window.location?.pathname || ""
+		: "",
+): string {
+	const shelledDesk = pathname.match(
+		/^(\/desk\/[^/]+\/posapp)(?=\/|$)/i,
+	);
+	if (shelledDesk?.[1]) {
+		return shelledDesk[1];
+	}
+	if (/^\/desk\/posapp(?=\/|$)/i.test(pathname)) {
+		return DESK_POSAPP_BASE_PATH;
+	}
+	const shelledApp = pathname.match(/^(\/app\/[^/]+\/posapp)(?=\/|$)/i);
+	if (shelledApp?.[1]) {
+		return shelledApp[1];
+	}
+	if (/^\/app\/posapp(?=\/|$)/i.test(pathname)) {
+		return APP_POSAPP_BASE_PATH;
+	}
+	if (pathname === "/desk" || pathname.startsWith("/desk/")) {
+		return DESK_POSAPP_BASE_PATH;
+	}
+	if (pathname === "/app" || pathname.startsWith("/app/")) {
+		return APP_POSAPP_BASE_PATH;
+	}
+	return DESK_POSAPP_BASE_PATH;
+}
 
 function trimTrailingSlash(path: string): string {
 	if (!path) {

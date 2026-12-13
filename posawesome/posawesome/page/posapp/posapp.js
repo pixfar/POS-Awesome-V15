@@ -2,6 +2,18 @@ const POSA_VERSION_ENDPOINT = "/assets/posawesome/dist/js/version.json";
 const POSA_LOADER_URL = "/assets/posawesome/dist/js/loader.js";
 const POSA_LOADER_SCRIPT_ID = "posa-loader-script";
 
+const showBootSplash = () => {
+	if (typeof window.posaShowBootSplash === "function") {
+		window.posaShowBootSplash();
+	}
+};
+
+const dismissBootSplash = () => {
+	if (typeof window.posaDismissBootSplash === "function") {
+		window.posaDismissBootSplash();
+	}
+};
+
 const getPosBuildVersion = async () => {
 	try {
 		const response = await fetch(`${POSA_VERSION_ENDPOINT}?t=${Date.now()}`, {
@@ -54,6 +66,9 @@ const ensurePosBootController = async () => {
 };
 
 frappe.pages["posapp"].on_page_load = async function (wrapper) {
+	// Cover the empty desk shell immediately -- do not wait for Vue CSS/JS.
+	showBootSplash();
+
 	const page = frappe.ui.make_app_page({
 		parent: wrapper,
 		title: "POS Awesome",
@@ -64,18 +79,41 @@ frappe.pages["posapp"].on_page_load = async function (wrapper) {
 	try {
 		await ensurePosBootController();
 		await window.startPosBoot({ pageRef });
+		dismissBootSplash();
 	} catch (error) {
 		console.error("Unable to start POS boot controller", error);
+		dismissBootSplash();
 		frappe.msgprint({
 			title: "POS Awesome",
 			indicator: "red",
 			message:
-				"POS app failed to start before the boot controller could run. Reload /app/posapp and try again.",
+				"POS app failed to start before the boot controller could run. Reload this page and try again.",
 		});
 	}
 };
 
+frappe.pages["posapp"].on_page_show = function () {
+	// Keep the empty desk covered only until Vue is on screen.
+	if (wrapperHasPosApp()) {
+		dismissBootSplash();
+		return;
+	}
+	showBootSplash();
+};
+
+function wrapperHasPosApp() {
+	try {
+		return Boolean(
+			document.querySelector(".v-application.posapp, .v-application.pos-theme-root, #posapp .v-application"),
+		);
+	} catch (error) {
+		return false;
+	}
+}
+
 frappe.pages["posapp"].on_page_unload = function (wrapper) {
+	dismissBootSplash();
+
 	if (
 		wrapper &&
 		wrapper.page &&

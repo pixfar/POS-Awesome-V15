@@ -1,0 +1,76 @@
+/* Cover the empty Frappe desk shell until POS Vue mounts after login. */
+
+html.posa-booting .body-sidebar-container,
+html.posa-booting .body-sidebar,
+html.posa-booting .desk-sidebar,
+html.posa-booting .app-sidebar,
+html.posa-booting .layout-side-section,
+html.posa-booting .sidebar-panel,
+html.posa-booting .page-head,
+html.posa-booting .navbar.navbar-default.navbar-fixed-top,
+html.posa-booting .sidebar-overlay,
+html.posa-booting .custom-sidebar,
+html.posa-booting .dock,
+html.posa-booting .desk-dock,
+html.posa-booting header,
+html.posa-booting .main-section > header,
+html.posa-booting .form-sidebar {
+	display: none !important;
+}
+
+html.posa-booting,
+html.posa-booting body {
+	background: #ffffff !important;
+	overflow: hidden !important;
+}
+
+/* Hide desk chrome only -- keep #body visible so POS can mount. */
+html.posa-booting .page-head,
+html.posa-booting .layout-side-section {
+	visibility: hidden !important;
+}
+
+#posa-boot-splash {
+	position: fixed !important;
+	inset: 0 !important;
+	z-index: 2147483000 !important;
+	display: flex !important;
+	align-items: center;
+	justify-content: center;
+	background: #ffffff !important;
+	pointer-events: all;
+}
+
+#posa-boot-splash .posa-boot-splash-inner {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 1rem;
+}
+
+#posa-boot-splash img {
+	width: 96px;
+	height: 96px;
+	object-fit: contain;
+	animation: posa-boot-pulse 1.2s ease-in-out infinite;
+}
+
+#posa-boot-splash .posa-boot-splash-mark {
+	width: 72px;
+	height: 72px;
+	border-radius: 18px;
+	background: #0f766e;
+	animation: posa-boot-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes posa-boot-pulse {
+	0%,
+	100% {
+		transform: scale(1);
+		opacity: 1;
+	}
+	50% {
+		transform: scale(0.94);
+		opacity: 0.72;
+	}
+}

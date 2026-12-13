@@ -7,10 +7,9 @@ import {
 } from "./bootstrap/bootController";
 import {
 	buildPosAppRecoveryLocation,
+	getPosAppBasePath,
 	resolvePosAppNormalizedPath,
 } from "./loader-utils";
-
-const POSAPP_BASE_PATH = "/app/posapp";
 const VERSION_ENDPOINT = "/assets/posawesome/dist/js/version.json";
 const CSS_URL = "/assets/posawesome/dist/js/posawesome.css";
 const CSS_LINK_ID = "posa-posapp-css";
@@ -49,7 +48,7 @@ function normalizePosAppPath(): boolean {
 	const { pathname, search, hash } = window.location;
 	const normalizedPath = resolvePosAppNormalizedPath(
 		pathname,
-		POSAPP_BASE_PATH,
+		getPosAppBasePath(pathname),
 	);
 	if (!normalizedPath) {
 		return false;
@@ -303,7 +302,7 @@ function redirectToBootRecovery(param: string) {
 			window.location,
 			param,
 			Date.now(),
-			POSAPP_BASE_PATH,
+			getPosAppBasePath(window.location.pathname || ""),
 		),
 	);
 }

@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from "vue-router";
+import { getPosAppBasePath } from "../../loader-utils";
 import {
 	startRouteLoading,
 	stopRouteLoading,
@@ -678,7 +679,9 @@ export function resolveRouteLoadingMessage(
 }
 
 const createPosAppRouter = () => {
-	const history = createWebHistory("/app/posapp");
+	// Match /desk/posapp on Frappe v16 (and /app/posapp on v15) so the
+	// catch-all redirect cannot bounce to /app and loop with /app->/desk.
+	const history = createWebHistory(getPosAppBasePath());
 	const router = createRouter({
 		history,
 		routes,

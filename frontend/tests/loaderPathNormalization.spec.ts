@@ -1,9 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
 	buildPosAppRecoveryLocation,
+	getPosAppBasePath,
 	resolvePosAppNormalizedPath,
 	resolvePosAppRouteFullPath,
 } from "../src/loader-utils";
+
+describe("getPosAppBasePath", () => {
+	it("keeps the Frappe v16 app shell in the Vue base", () => {
+		expect(getPosAppBasePath("/desk/posawesome/posapp/overview")).toBe(
+			"/desk/posawesome/posapp",
+		);
+	});
+
+	it("uses bare desk base when no shell is present", () => {
+		expect(getPosAppBasePath("/desk/posapp/overview")).toBe("/desk/posapp");
+	});
+
+	it("keeps app base on legacy /app URLs", () => {
+		expect(getPosAppBasePath("/app/posapp/overview")).toBe("/app/posapp");
+	});
+});
 
 describe("resolvePosAppNormalizedPath", () => {
 	it("does not rewrite canonical base path", () => {

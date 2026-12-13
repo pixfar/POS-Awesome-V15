@@ -1,5 +1,14 @@
-const POS_ALIAS_BASE_PATH = "/app/pos";
-const POS_CANONICAL_BASE_PATH = "/app/posapp";
+const POS_ALIAS_BASE_PATHS = ["/app/pos", "/desk/pos"];
+
+function getPosCanonicalBasePath(pathname = "") {
+	if (pathname === "/desk" || pathname.startsWith("/desk/")) {
+		return "/desk/posapp";
+	}
+	if (pathname === "/app" || pathname.startsWith("/app/")) {
+		return "/app/posapp";
+	}
+	return "/desk/posapp";
+}
 
 function buildCanonicalPosAppUrl() {
 	const pathname = typeof window !== "undefined" && window.location ? window.location.pathname || "" : "";
@@ -7,11 +16,14 @@ function buildCanonicalPosAppUrl() {
 	const hash = typeof window !== "undefined" && window.location ? window.location.hash || "" : "";
 
 	let suffix = "";
-	if (pathname && pathname.toLowerCase().startsWith(`${POS_ALIAS_BASE_PATH.toLowerCase()}/`)) {
-		suffix = pathname.slice(POS_ALIAS_BASE_PATH.length);
+	for (const aliasBase of POS_ALIAS_BASE_PATHS) {
+		if (pathname && pathname.toLowerCase().startsWith(`${aliasBase.toLowerCase()}/`)) {
+			suffix = pathname.slice(aliasBase.length);
+			break;
+		}
 	}
 
-	return `${POS_CANONICAL_BASE_PATH}${suffix}${search}${hash}`;
+	return `${getPosCanonicalBasePath(pathname)}${suffix}${search}${hash}`;
 }
 
 function redirectToCanonicalPosApp() {

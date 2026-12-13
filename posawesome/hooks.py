@@ -26,17 +26,20 @@ add_to_apps_screen = [
 ]
 
 website_redirects = [
+    # Keep /app/... so v15 works; v16 permanently 301s /app/* -> /desk/*.
+    # Do NOT rewrite /desk/<app>/posapp/... -- Frappe v16 puts the default_app
+    # shell in the URL on purpose, and stripping it fights write_shell_into_url
+    # (hard reload loop with the Vue router).
     {"source": "/pos-dashboard", "target": "/app/posapp/overview", "redirect_http_status": 302},
 ]
 
 # Includes in <head>
 # ------------------
 
-# include js, css files in header of desk.html
-# POS assets are loaded on-demand from the POS page bootstrap so the Desk shell
-# does not retain stale bundles across bench builds.
-app_include_js = []
-app_include_css = []
+# Early boot cover: hide the empty Frappe desk shell (sidebar + blank page)
+# as soon as /posapp is in the URL, before the Vue bundle finishes loading.
+app_include_js = ["/assets/posawesome/js/posapp_boot.js"]
+app_include_css = ["/assets/posawesome/css/posapp_boot.css"]
 
 # include js, css files in header of web template
 # web_include_css = "/assets/posawesome/css/posawesome.css"

@@ -1,5 +1,10 @@
+import { getPosAppBasePath } from "../../loader-utils";
 import { parseBooleanSetting } from "./stock";
 
+export const getCustomerDisplayRootRoute = () => getPosAppBasePath();
+export const getCustomerDisplayRoute = () =>
+	`${getCustomerDisplayRootRoute()}/customer-display`;
+// Legacy exports: resolve against the live desk/app prefix at access time.
 export const CUSTOMER_DISPLAY_ROUTE = "/app/posapp/customer-display";
 export const CUSTOMER_DISPLAY_ROOT_ROUTE = "/app/posapp";
 export const CUSTOMER_DISPLAY_MODE_PARAM = "customer_display";
@@ -109,10 +114,11 @@ export const buildCustomerDisplayUrl = (channelId: string) => {
 	query.set(CUSTOMER_DISPLAY_MODE_PARAM, "1");
 	query.set("channel", channelId);
 
+	const rootRoute = getCustomerDisplayRootRoute();
 	if (typeof window === "undefined") {
-		return `${CUSTOMER_DISPLAY_ROOT_ROUTE}?${query.toString()}`;
+		return `${rootRoute}?${query.toString()}`;
 	}
-	const url = new URL(CUSTOMER_DISPLAY_ROOT_ROUTE, window.location.origin);
+	const url = new URL(rootRoute, window.location.origin);
 	url.search = query.toString();
 	return url.toString();
 };
