@@ -39,7 +39,7 @@
 					selected-class="active-item"
 				>
 					<template v-for="(item, index) in items" :key="item.text">
-						<!-- Item with sub-menu -->
+						<!-- Item with nested groups (e.g. Reports → category → report) -->
 						<v-list-group v-if="item.children && item.children.length" :value="item.text">
 							<template v-slot:activator="{ props: groupProps }">
 								<v-list-item
@@ -53,19 +53,57 @@
 									<v-list-item-title class="drawer-item-title">{{ item.text }}</v-list-item-title>
 								</v-list-item>
 							</template>
-							<v-list-item
-								v-for="child in item.children"
-								:key="child.text"
-								:to="child.to"
-								@click="handleItemClick"
-								class="drawer-item drawer-item--child"
-								active-class="active-item"
-							>
-								<template v-slot:prepend>
-									<v-icon class="drawer-icon" size="18">{{ child.icon }}</v-icon>
-								</template>
-								<v-list-item-title class="drawer-item-title">{{ child.text }}</v-list-item-title>
-							</v-list-item>
+
+							<template v-for="child in item.children" :key="child.text">
+								<v-list-group
+									v-if="child.children && child.children.length"
+									:value="`${item.text}::${child.text}`"
+									class="drawer-subgroup"
+								>
+									<template v-slot:activator="{ props: childProps }">
+										<v-list-item
+											v-bind="childProps"
+											class="drawer-item drawer-item--child"
+											active-class="active-item"
+										>
+											<template v-slot:prepend>
+												<v-icon class="drawer-icon" size="18">{{ child.icon }}</v-icon>
+											</template>
+											<v-list-item-title class="drawer-item-title">
+												{{ child.text }}
+											</v-list-item-title>
+										</v-list-item>
+									</template>
+									<v-list-item
+										v-for="leaf in child.children"
+										:key="leaf.text"
+										:to="leaf.to"
+										@click="handleItemClick"
+										class="drawer-item drawer-item--grandchild"
+										active-class="active-item"
+									>
+										<template v-slot:prepend>
+											<v-icon class="drawer-icon" size="16">{{ leaf.icon }}</v-icon>
+										</template>
+										<v-list-item-title class="drawer-item-title">
+											{{ leaf.text }}
+										</v-list-item-title>
+									</v-list-item>
+								</v-list-group>
+
+								<v-list-item
+									v-else
+									:to="child.to"
+									@click="handleItemClick"
+									class="drawer-item drawer-item--child"
+									active-class="active-item"
+								>
+									<template v-slot:prepend>
+										<v-icon class="drawer-icon" size="18">{{ child.icon }}</v-icon>
+									</template>
+									<v-list-item-title class="drawer-item-title">{{ child.text }}</v-list-item-title>
+								</v-list-item>
+							</template>
 						</v-list-group>
 
 						<!-- Plain item -->
@@ -411,6 +449,36 @@ function closeDrawer() {
 /* Sub-menu items sit indented under their group, inside its guide line. */
 .drawer-custom :deep(.drawer-item--child) {
 	padding-inline-start: 14px !important;
+}
+
+/* Reports → category → report (third level) */
+.drawer-custom :deep(.drawer-item--grandchild) {
+	padding-inline-start: 18px !important;
+	min-height: 32px !important;
+}
+
+.drawer-custom :deep(.drawer-item--grandchild .drawer-item-title) {
+	font-size: 0.74rem;
+	font-weight: 500;
+	color: var(--pos-label-text) !important;
+	line-height: 1.2;
+}
+
+.drawer-custom :deep(.drawer-item--grandchild .drawer-icon) {
+	color: var(--pos-label-text);
+	opacity: 0.9;
+}
+
+.drawer-custom :deep(.drawer-item--grandchild.active-item .drawer-item-title),
+.drawer-custom :deep(.drawer-item--grandchild.active-item .drawer-icon) {
+	color: var(--pos-accent-teal) !important;
+	opacity: 1;
+}
+
+.drawer-custom :deep(.drawer-subgroup > .v-list-group__items) {
+	margin-inline-start: 10px;
+	background: transparent;
+	border-inline-start-color: color-mix(in srgb, var(--pos-panel-border) 70%, transparent);
 }
 
 /* Menu header with the pin button */

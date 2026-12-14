@@ -16,6 +16,14 @@ function userHasAnyRole(roles) {
 // Employee attendance/leave/salary data -- admins and HR only.
 const HR_REPORT_ROLES = ['System Manager', 'BSP Admin', 'HR Manager', 'HR User'];
 
+export function reportGroupSlug(title) {
+	return String(title || '')
+		.toLowerCase()
+		.replace(/&/g, 'and')
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-+|-+$/g, '');
+}
+
 const reportGroups = [
 	{
 		title: 'Financial Statements & Cash Management',
@@ -50,6 +58,11 @@ const reportGroups = [
 				title: 'Warehouse Wise Daily Cash Summary Report',
 				name: 'Warehouse Wise Daily Cash Summary Report',
 				icon: 'mdi-table-large',
+			},
+			{
+				title: 'Cash Flow Summary Report',
+				name: 'Cash Flow Summary Report',
+				icon: 'mdi-cash-multiple',
 			},
 			{
 				title: 'Warehouse Wised Fund Receive Report',
@@ -362,38 +375,55 @@ const reportGroups = [
 	},
 ];
 
+/** In-app path for a catalog report (custom route or generic viewer). */
+export function reportNavPath(report) {
+	if (report?.route) {
+		return report.route.startsWith('/') ? report.route : `/${report.route}`;
+	}
+	return `/reports/view/${encodeURIComponent(report.name)}`;
+}
+
+/** Left-nav submenu: Reports → group → individual reports (role-filtered). */
+export function getReportMenuGroups() {
+	return reportGroups
+		.map((group) => ({
+			title: group.title,
+			icon: group.icon,
+			slug: reportGroupSlug(group.title),
+			reports: group.reports.filter((report) => userHasAnyRole(report.roles)),
+		}))
+		.filter((group) => group.reports.length > 0)
+		.map((group) => ({
+			...group,
+			children: group.reports.map((report) => ({
+				text: report.title,
+				icon: report.icon,
+				to: reportNavPath(report),
+			})),
+		}));
+}
+
 // Shared by ErpNextReports.vue (the standalone /reports page) and
 // DashboardOverview.vue (which shows the same grid by default) so the report
 // list and its role-gating logic live in exactly one place.
-export function useErpReports() {
+export function useErpReports(groupSlug = null) {
 	const router = useRouter();
 
-	const visibleReportGroups = computed(() =>
-		reportGroups
-			.map((group) => ({
-				...group,
-				reports: group.reports.filter((report) => userHasAnyRole(report.roles)),
-			}))
-			.filter((group) => group.reports.length > 0)
-	);
+	const visibleReportGroups = computed(() => {
+		const groups = getReportMenuGroups();
+		if (!groupSlug) return groups;
+		const slug = typeof groupSlug === 'string' ? groupSlug : groupSlug.value;
+		if (!slug) return groups;
+		return groups.filter((group) => group.slug === slug);
+	});
 
 	function reportHref(report) {
-		if (report.route) {
-			const path = report.route.startsWith('/') ? report.route : `/${report.route}`;
-			return `/app/posapp${path}`;
-		}
-		return `/app/query-report/${encodeURIComponent(report.name)}`;
+		const path = reportNavPath(report);
+		return `/app/posapp${path.startsWith('/') ? path : `/${path}`}`;
 	}
 
 	function openReport(report) {
-		if (report.route) {
-			router.push(report.route);
-			return;
-		}
-		// Open in the current window with a full page load. frappe.set_route()
-		// only changes the URL here: POS Awesome owns the page, so the desk
-		// never renders the report underneath it.
-		window.location.assign(reportHref(report));
+		router.push(reportNavPath(report));
 	}
 
 	/** Plain left-click stays in-app; Ctrl/Cmd/Shift/middle-click use the

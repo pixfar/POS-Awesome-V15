@@ -584,6 +584,25 @@ const routes = [
 		},
 	},
 	{
+		path: "/reports/view/:reportName",
+		component: () =>
+			import("@/posapp/components/reports/ScriptReportView.vue"),
+		meta: {
+			title: "Report",
+			layout: "default",
+			loadingMessage: "Loading report...",
+		},
+	},
+	{
+		path: "/reports/group/:groupSlug",
+		component: () => import("@/posapp/components/reports/ErpNextReports.vue"),
+		meta: {
+			title: "Reports",
+			layout: "default",
+			loadingMessage: "Loading reports...",
+		},
+	},
+	{
 		path: "/barcode",
 		component: () => import("../components/pos/shell/BarcodePrinting.vue"),
 		meta: {

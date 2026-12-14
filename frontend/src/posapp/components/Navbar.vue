@@ -122,6 +122,7 @@ import { clearAllCaches } from "../../utils/clearAllCaches";
 import { isOffline } from "../../offline/index";
 import { useRtl } from "../composables/core/useRtl";
 import { isPosWarehouseSwitcher, isFundTransferManager } from "../utils/posWarehouseAccess";
+import { getReportMenuGroups } from "./reports/useErpReports";
 
 const ServerUsageGadget = defineAsyncComponent(() => import("./navbar/ServerUsageGadget.vue"));
 const DatabaseUsageGadget = defineAsyncComponent(() => import("./navbar/DatabaseUsageGadget.vue"));
@@ -320,7 +321,11 @@ export default {
 				{
 					text: "Reports",
 					icon: "mdi-chart-box-outline",
-					to: "/reports",
+					children: getReportMenuGroups().map((group) => ({
+						text: group.title,
+						icon: group.icon,
+						children: group.children,
+					})),
 				},
 			],
 			items: [],
