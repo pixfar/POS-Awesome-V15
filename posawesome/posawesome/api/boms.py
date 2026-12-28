@@ -27,7 +27,11 @@ def _resolve_company(pos_profile, fallback=None):
 		company = frappe.db.get_value('POS Profile', pos_profile, 'company')
 		if company:
 			return company
-	return fallback or frappe.defaults.get_default('company')
+	return (
+		fallback
+		or frappe.defaults.get_user_default('Company')
+		or frappe.db.get_single_value('Global Defaults', 'default_company')
+	)
 
 
 @frappe.whitelist()
@@ -60,24 +64,33 @@ def get_default_pos_profile():
 	return frappe.get_cached_doc('POS Profile', profile_name).as_dict()
 
 
+def _company_default_warehouse(fieldname, company=None):
+	"""ERPNext v16 stores default WIP/FG warehouses on Company, not Manufacturing Settings."""
+	company = company or frappe.defaults.get_user_default('Company') or frappe.db.get_single_value(
+		'Global Defaults', 'default_company'
+	)
+	if not company or not frappe.get_meta('Company').has_field(fieldname):
+		return None
+	warehouse = frappe.db.get_value('Company', company, fieldname)
+	if not warehouse:
+		return None
+	return {
+		'name': warehouse,
+		'warehouse_name': frappe.db.get_value('Warehouse', warehouse, 'warehouse_name') or warehouse,
+	}
+
+
 @frappe.whitelist()
-def get_default_wip_warehouse():
-	"""Manufacturing Settings' Default Work In Progress Warehouse, used as the stock
-	context for the BOM raw material browser."""
+def get_default_wip_warehouse(company=None, pos_profile=None):
+	"""Company default Work In Progress Warehouse, used as the stock context
+	for the BOM raw material browser."""
 	if not is_system_manager():
 		frappe.throw(
 			_('Only a System Manager or BSP Admin can manage BOMs.'),
 			exc=frappe.PermissionError,
 		)
 
-	warehouse = frappe.db.get_single_value('Manufacturing Settings', 'default_wip_warehouse')
-	if not warehouse:
-		return None
-
-	return {
-		'name': warehouse,
-		'warehouse_name': frappe.db.get_value('Warehouse', warehouse, 'warehouse_name') or warehouse,
-	}
+	return _company_default_warehouse('default_wip_warehouse', _resolve_company(pos_profile, company))
 
 
 @frappe.whitelist()
@@ -196,6 +209,126 @@ def create_bom(data):
 	doc.submit()
 
 	return {'name': doc.name}
+
+
+def _insert_bom(item_code, quantity, raw_materials, company):
+	doc = frappe.new_doc('BOM')
+	doc.item = item_code
+	doc.quantity = flt(quantity) or 1
+	doc.company = company
+	doc.currency = frappe.get_cached_value('Company', company, 'default_currency')
+	doc.is_active = 1
+	doc.is_default = 1
+	for row in raw_materials:
+		qty = flt(row.get('qty'))
+		if qty <= 0 or not row.get('item_code'):
+			continue
+		if row.get('item_code') == item_code:
+			frappe.throw(_('Raw material cannot be the same as the item being manufactured.'))
+		doc.append('items', {'item_code': row.get('item_code'), 'qty': qty})
+	if not doc.items:
+		frappe.throw(_('Add at least one raw material with a quantity.'), title=_('Raw Materials Required'))
+	doc.flags.ignore_permissions = True
+	doc.insert()
+	doc.submit()
+	return doc.name
+
+
+@frappe.whitelist()
+def create_split_boms(data):
+	"""Break one bulk item into several sellable items.
+
+	Each output gets its own default BOM: produce `output_qty` of the cut item
+	by consuming `source_qty` of the bulk item. Example: 1 piece of
+	"Pvc Hose Pipe 8\" Special RFL (20 Feet)" consumes 20 Feet of
+	"PVC Hose Pipe 8\" SP RFL".
+	"""
+	if not is_system_manager():
+		frappe.throw(
+			_('Only a System Manager or BSP Admin can create a BOM.'),
+			exc=frappe.PermissionError,
+		)
+
+	data = _parse_json(data)
+	source_item = data.get('source_item')
+	outputs = data.get('outputs') or []
+	if not source_item:
+		frappe.throw(_('Bulk item is required.'), title=_('Item Required'))
+	if not outputs:
+		frappe.throw(_('Add at least one item to break into.'), title=_('Outputs Required'))
+
+	company = _resolve_company(data.get('pos_profile'), data.get('company'))
+	if not company:
+		frappe.throw(_('Could not determine Company.'))
+
+	created = []
+	seen = set()
+	for row in outputs:
+		item_code = row.get('item_code')
+		source_qty = flt(row.get('source_qty'))
+		output_qty = flt(row.get('output_qty')) or 1
+		if not item_code or source_qty <= 0:
+			continue
+		if item_code == source_item:
+			frappe.throw(_('A cut item cannot be the same as the bulk item.'))
+		if item_code in seen:
+			frappe.throw(_('Item {0} is listed more than once.').format(item_code))
+		seen.add(item_code)
+		created.append({
+			'item_code': item_code,
+			'bom': _insert_bom(
+				item_code,
+				output_qty,
+				[{'item_code': source_item, 'qty': source_qty}],
+				company,
+			),
+		})
+
+	if not created:
+		frappe.throw(_('Add at least one output with a source quantity.'), title=_('Outputs Required'))
+
+	return {'boms': created}
+
+
+@frappe.whitelist()
+def get_split_outputs(source_item):
+	"""Items whose active default BOM consumes this bulk item, with the bulk
+	qty needed for one BOM quantity of the output."""
+	if not is_system_manager():
+		frappe.throw(
+			_('Only a System Manager or BSP Admin can manage BOMs.'),
+			exc=frappe.PermissionError,
+		)
+	if not source_item:
+		return []
+
+	return frappe.db.sql(
+		"""
+		SELECT
+			bom.name AS bom_no,
+			bom.item AS item_code,
+			bom.item_name AS item_name,
+			bom.quantity AS bom_qty,
+			bom.uom AS uom,
+			bi.qty AS source_qty,
+			bi.stock_uom AS source_uom,
+			item.custom_default_weigt_of_measure AS custom_default_weigt_of_measure
+		FROM `tabBOM` bom
+		INNER JOIN `tabBOM Item` bi ON bi.parent = bom.name
+		INNER JOIN `tabItem` item ON item.name = bom.item
+		WHERE bom.is_active = 1
+			AND bom.is_default = 1
+			AND bom.docstatus = 1
+			AND bi.item_code = %(source_item)s
+			AND bom.item != %(source_item)s
+			AND (
+				SELECT COUNT(*) FROM `tabBOM Item` other WHERE other.parent = bom.name
+			) = 1
+		ORDER BY bom.item_name ASC
+		""",
+		{'source_item': source_item},
+		as_dict=True,
+	)
 
 
 def _enrich_list_row(row):

@@ -5,7 +5,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import flt, get_datetime, today
+from frappe.utils import cint, flt, get_datetime, today
 
 from posawesome.posawesome.utils.warehouse_doc_permissions import is_system_manager
 from posawesome.posawesome.api.utils import attach_user_full_names
@@ -29,12 +29,14 @@ def _resolve_company(pos_profile):
 		return pos_profile.get('company')
 	if pos_profile:
 		return frappe.db.get_value('POS Profile', pos_profile, 'company')
-	return frappe.defaults.get_default('company')
+	return frappe.defaults.get_user_default('Company') or frappe.db.get_single_value(
+		'Global Defaults', 'default_company'
+	)
 
 
 @frappe.whitelist()
-def get_default_fg_warehouse():
-	"""Manufacturing Settings' Default Finished Goods Warehouse, used to prefill the
+def get_default_fg_warehouse(company=None, pos_profile=None):
+	"""Company default Finished Goods Warehouse, used to prefill the
 	Production Plan's Source/Target Warehouse fields."""
 	if not is_system_manager():
 		frappe.throw(
@@ -42,14 +44,12 @@ def get_default_fg_warehouse():
 			exc=frappe.PermissionError,
 		)
 
-	warehouse = frappe.db.get_single_value('Manufacturing Settings', 'default_fg_warehouse')
-	if not warehouse:
-		return None
+	from posawesome.posawesome.api.boms import _company_default_warehouse
 
-	return {
-		'name': warehouse,
-		'warehouse_name': frappe.db.get_value('Warehouse', warehouse, 'warehouse_name') or warehouse,
-	}
+	return _company_default_warehouse(
+		'default_fg_warehouse',
+		_resolve_company(pos_profile) or company,
+	)
 
 
 @frappe.whitelist()
@@ -200,6 +200,33 @@ def get_bom_raw_materials(bom_no, qty=1):
 	]
 
 
+def _validate_break_plan(source_item, po_items, source_qty):
+	"""Each planned item must be a single-material BOM of the bulk item.
+	Optional source_qty is the bulk quantity the user intends to break."""
+	needed = 0
+	for row in po_items:
+		materials = frappe.get_all(
+			'BOM Item',
+			filters={'parent': row.bom_no},
+			fields=['item_code', 'qty'],
+		)
+		if len(materials) != 1 or materials[0].item_code != source_item:
+			frappe.throw(
+				_('Item {0} is not a break of {1}.').format(row.item_code, source_item),
+				title=_('Invalid Break Item'),
+			)
+		bom_qty = flt(frappe.db.get_value('BOM', row.bom_no, 'quantity')) or 1
+		needed += flt(materials[0].qty) * flt(row.planned_qty) / bom_qty
+	if not flt(source_qty):
+		frappe.throw(_('Qty need is required to complete this break plan.'), title=_('Qty Need Required'))
+	if abs(needed - flt(source_qty)) > 0.0001:
+		frappe.throw(
+			_('Qty need must be {0} of {1}.').format(needed, source_item),
+			title=_('Qty Need Mismatch'),
+		)
+	return needed
+
+
 def _validate_raw_material_overrides(raw_materials, production_item):
 	"""Edited raw material list for the plan's single production item:
 	[{"item_code", "qty"}], qty being the total for the whole planned qty.
@@ -240,8 +267,11 @@ def create_production_plan(data):
 	items = data.get('items') or []
 	if not items:
 		frappe.throw(_('Add at least one item.'), title=_('Items Required'))
-	if len(items) > 1:
+	break_mode = cint(data.get('break_mode'))
+	if len(items) > 1 and not break_mode:
 		frappe.throw(_('Only one production item is allowed per plan.'), title=_('Too Many Items'))
+	if break_mode and not data.get('source_item'):
+		frappe.throw(_('Bulk item is required to break.'), title=_('Item Required'))
 
 	target_warehouse = data.get('target_warehouse')
 	if not target_warehouse:
@@ -277,12 +307,15 @@ def create_production_plan(data):
 	if not doc.po_items:
 		frappe.throw(_('Add at least one item with quantity.'), title=_('Items Required'))
 
-	raw_materials = _validate_raw_material_overrides(data.get('raw_materials'), doc.po_items[0].item_code)
-	if raw_materials:
-		# Read by bsp_engineering's ProductionPlan.create_work_order while this
-		# insert() is still running (on_update auto-creates and submits the
-		# Work Order), see apply_raw_material_overrides there.
-		doc.flags.raw_material_overrides = {doc.po_items[0].item_code: raw_materials}
+	if break_mode:
+		_validate_break_plan(data.get('source_item'), doc.po_items, data.get('source_qty'))
+	elif len(doc.po_items) == 1:
+		raw_materials = _validate_raw_material_overrides(data.get('raw_materials'), doc.po_items[0].item_code)
+		if raw_materials:
+			# Read by bsp_engineering's ProductionPlan.create_work_order while this
+			# insert() is still running (on_update auto-creates and submits the
+			# Work Order), see apply_raw_material_overrides there.
+			doc.flags.raw_material_overrides = {doc.po_items[0].item_code: raw_materials}
 
 	doc.flags.ignore_permissions = True
 	doc.insert()

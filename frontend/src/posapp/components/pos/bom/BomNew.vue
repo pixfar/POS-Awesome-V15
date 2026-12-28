@@ -10,6 +10,13 @@
 				<v-card class="h-100 d-flex flex-column pos-themed-card purchase-invoice-card" flat>
 					<v-card-text class="flex-grow-1 overflow-y-auto pa-3 pa-md-4">
 						<div class="invoice-sections">
+							<v-btn-toggle v-model="bomMode" mandatory density="compact" color="primary" class="mb-2">
+								<v-btn value="manufacture" class="text-none">{{ __("Manufacture") }}</v-btn>
+								<v-btn value="break" class="text-none">{{ __("Break Item") }}</v-btn>
+							</v-btn-toggle>
+							<p v-if="bomMode === 'break'" class="text-caption text-medium-emphasis">
+								{{ __("Break one bulk item into several cut items. Each cut item gets its own BOM: one unit consumes the source qty you enter.") }}
+							</p>
 							<div class="invoice-top-grid bom-top-grid">
 								<v-card flat class="invoice-section-card pos-themed-card">
 									<div class="invoice-section-heading">
@@ -38,7 +45,7 @@
 								<v-card flat class="invoice-section-card pos-themed-card">
 									<div class="invoice-section-heading">
 										<h3 class="invoice-section-heading__title">
-											{{ __("Item to Manufacture") }}
+											{{ bomMode === "break" ? __("Bulk Item") : __("Item to Manufacture") }}
 										</h3>
 									</div>
 									<div class="sale-options-body">
@@ -87,17 +94,23 @@
 
 								<v-card flat class="invoice-section-card pos-themed-card outstanding-panel">
 									<div class="outstanding-panel__inner">
-										<div class="outstanding-panel__label">{{ __("Raw Materials") }}</div>
+										<div class="outstanding-panel__label">
+											{{ bomMode === "break" ? __("Cut Items") : __("Raw Materials") }}
+										</div>
 										<div class="outstanding-panel__amount outstanding-panel__amount--clear">
-											{{ rawMaterials.length }}
+											{{ bomMode === "break" ? splitOutputs.length : rawMaterials.length }}
 										</div>
 										<div class="text-caption text-medium-emphasis">
-											{{ rawMaterials.length === 1 ? __("line") : __("lines") }}
+											{{
+												(bomMode === "break" ? splitOutputs.length : rawMaterials.length) === 1
+													? __("line")
+													: __("lines")
+											}}
 										</div>
 									</div>
 								</v-card>
 
-								<v-card flat class="invoice-section-card pos-themed-card sale-options-card">
+								<v-card v-if="bomMode !== 'break'" flat class="invoice-section-card pos-themed-card sale-options-card">
 									<div class="invoice-section-heading">
 										<h3 class="invoice-section-heading__title">
 											{{ __("Produces Qty") }}
@@ -120,7 +133,77 @@
 								</v-card>
 							</div>
 
-							<v-card flat class="invoice-section-card invoice-items-card pos-themed-card">
+							<v-card v-if="bomMode === 'break'" flat class="invoice-section-card invoice-items-card pos-themed-card">
+								<div class="invoice-section-heading">
+									<h3 class="invoice-section-heading__title">{{ __("Break Into") }}</h3>
+									<p class="text-caption text-medium-emphasis mb-0">
+										{{ __("Source Qty is bulk consumed to produce 1 of that cut item.") }}
+									</p>
+								</div>
+								<div class="purchase-search-toolbar">
+									<v-autocomplete
+										v-model:search="rawMaterialSearchQuery"
+										:model-value="selectedRawMaterialItemCode"
+										:items="rawMaterialSearchResults"
+										:loading="rawMaterialSearchLoading"
+										:disabled="!manufactureItem.item_code"
+										item-title="item_name"
+										item-value="item_code"
+										:label="__('Search cut item')"
+										:placeholder="!manufactureItem.item_code ? __('Select the bulk item first') : __('Browse below or type to search')"
+										:custom-filter="() => true"
+										prepend-inner-icon="mdi-magnify"
+										variant="solo"
+										density="compact"
+										hide-details
+										clearable
+										class="pos-themed-input purchase-item-search"
+										@update:search="handleRawMaterialSearchUpdate"
+										@update:model-value="handleSplitItemPicked"
+									/>
+								</div>
+								<v-table density="compact" class="pos-themed-table">
+									<thead>
+										<tr>
+											<th>{{ __("Cut Item") }}</th>
+											<th class="text-center">{{ __("UOM") }}</th>
+											<th class="text-center">{{ __("Source Qty") }}</th>
+											<th class="text-center" style="width: 48px;"></th>
+										</tr>
+									</thead>
+									<tbody>
+										<tr v-if="!splitOutputs.length">
+											<td colspan="4" class="text-center text-medium-emphasis py-4">
+												{{ __("Add cut items from the search or the item list") }}
+											</td>
+										</tr>
+										<tr v-for="row in splitOutputs" :key="row.line_id">
+											<td>
+												<div class="font-weight-medium">{{ row.item_name }}</div>
+												<div class="text-caption text-medium-emphasis">{{ row.item_code }}</div>
+											</td>
+											<td class="text-center text-caption">{{ row.uom }}</td>
+											<td class="text-center" style="max-width: 120px;">
+												<v-text-field
+													:model-value="row.source_qty"
+													type="number"
+													density="compact"
+													variant="outlined"
+													hide-details
+													min="0"
+													class="pos-themed-input qty-field"
+													@update:model-value="(v) => (row.source_qty = Math.max(0, Number(v) || 0))"
+												/>
+											</td>
+											<td class="text-center">
+												<v-btn icon="mdi-delete-outline" variant="text" size="small" color="error" @click="removeSplitOutput(row)" />
+											</td>
+										</tr>
+									</tbody>
+								</v-table>
+							</v-card>
+
+							<v-card v-else flat class="invoice-section-card invoice-items-card pos-themed-card">
 								<div class="invoice-section-heading">
 									<h3 class="invoice-section-heading__title">{{ __("Raw Materials") }}</h3>
 									<p class="text-caption text-medium-emphasis mb-0">
@@ -238,14 +321,14 @@
 						</div>
 						<v-btn
 							:loading="submitLoading"
-							:disabled="submitLoading || !manufactureItem.item_code || !rawMaterials.length"
+							:disabled="submitLoading || !manufactureItem.item_code || (bomMode === 'break' ? !splitOutputs.length : !rawMaterials.length)"
 							size="large"
 							color="primary"
 							class="text-none purchase-pay-btn"
 							prepend-icon="mdi-send"
 							@click="submitBom"
 						>
-							{{ __("Create BOM") }}
+							{{ bomMode === "break" ? __("Create Break BOMs") : __("Create BOM") }}
 						</v-btn>
 					</div>
 				</v-card>
@@ -257,7 +340,7 @@
 				:md="selectorCols"
 				class="h-100 pa-0 border-s txn-col txn-col--selector"
 			>
-				<ItemsSelectorWithGroups context="bom" @add-item="onAddRawMaterial" />
+				<ItemsSelectorWithGroups context="bom" @add-item="onSelectorItem" />
 			</v-col>
 		</v-row>
 
@@ -332,6 +415,14 @@ export default {
 		} = useCompactTransactionPanel('invoice');
 		const pos_profile = ref(uiStore.posProfile || {});
 
+		const bomMode = ref('manufacture');
+		const splitOutputs = ref([]);
+
+		const feetFromName = (name) => {
+			const match = String(name || '').match(/(\d+(?:\.\d+)?)\s*feet/i);
+			return match ? Number(match[1]) : 0;
+		};
+
 		const manufactureItem = reactive({ item_code: null, item_name: '', stock_uom: '' });
 		const selectedManufactureItemCode = ref(null);
 		const manufactureSearchQuery = ref('');
@@ -357,6 +448,50 @@ export default {
 		const submitLoading = ref(false);
 		const errorMessage = ref('');
 
+		const submitSplitBoms = async () => {
+			if (!manufactureItem.item_code) {
+				errorMessage.value = __('Select the bulk item.');
+				return;
+			}
+			if (!splitOutputs.value.length) {
+				errorMessage.value = __('Add at least one cut item.');
+				return;
+			}
+			if (splitOutputs.value.some((row) => !Number(row.source_qty))) {
+				errorMessage.value = __('Each cut item needs a source quantity.');
+				return;
+			}
+			submitLoading.value = true;
+			try {
+				const { message } = await frappe.call({
+					method: 'posawesome.posawesome.api.boms.create_split_boms',
+					args: {
+						data: {
+							pos_profile: pos_profile.value?.name,
+							source_item: manufactureItem.item_code,
+							outputs: splitOutputs.value.map((row) => ({
+								item_code: row.item_code,
+								source_qty: row.source_qty,
+								output_qty: 1,
+							})),
+						},
+					},
+					freeze: true,
+					freeze_message: __('Creating break BOMs...'),
+				});
+				toastStore.show({
+					title: __('{0} break BOM(s) created', [(message?.boms || []).length]),
+					color: 'success',
+				});
+				splitOutputs.value = [];
+				await router.push('/boms/list');
+			} catch (e) {
+				errorMessage.value = e?.message || __('Failed to create break BOMs');
+			} finally {
+				submitLoading.value = false;
+			}
+		};
+
 		const loadDefaultManufactureItems = async () => {
 			try {
 				const { message } = await frappe.call({
@@ -365,7 +500,7 @@ export default {
 				});
 				manufactureDefaultResults.value = message || [];
 				if (!manufactureSearchQuery.value || manufactureSearchQuery.value.trim().length < 2) {
-					manufactureSearchResults.value = manufactureDefaultResults.value;
+					manufactureSearchResults.value = [];
 				}
 			} catch (e) {
 				console.error('Failed to load default items', e);
@@ -375,7 +510,7 @@ export default {
 		const handleManufactureSearchUpdate = (term) => {
 			if (manufactureSearchTimeout) clearTimeout(manufactureSearchTimeout);
 			if (!term || term.trim().length < 2) {
-				manufactureSearchResults.value = manufactureDefaultResults.value;
+				manufactureSearchResults.value = [];
 				return;
 			}
 			manufactureSearchTimeout = setTimeout(async () => {
@@ -406,7 +541,7 @@ export default {
 				});
 				rawMaterialDefaultResults.value = message || [];
 				if (!rawMaterialSearchQuery.value || rawMaterialSearchQuery.value.trim().length < 2) {
-					rawMaterialSearchResults.value = rawMaterialDefaultResults.value;
+					rawMaterialSearchResults.value = [];
 				}
 			} catch (e) {
 				console.error('Failed to load default raw materials', e);
@@ -416,7 +551,7 @@ export default {
 		const handleRawMaterialSearchUpdate = (term) => {
 			if (rawMaterialSearchTimeout) clearTimeout(rawMaterialSearchTimeout);
 			if (!term || term.trim().length < 2) {
-				rawMaterialSearchResults.value = rawMaterialDefaultResults.value;
+				rawMaterialSearchResults.value = [];
 				return;
 			}
 			rawMaterialSearchTimeout = setTimeout(async () => {
@@ -454,11 +589,50 @@ export default {
 			manufactureItem.item_name = item.item_name;
 			manufactureItem.stock_uom = item.stock_uom;
 			manufactureSearchQuery.value = '';
-			manufactureSearchResults.value = manufactureDefaultResults.value;
+			manufactureSearchResults.value = [];
 
 			// Manufactured item can't also be its own raw material.
 			rawMaterials.value = rawMaterials.value.filter((row) => row.item_code !== itemCode);
 			loadDefaultRawMaterialItems();
+		};
+
+		const onAddSplitOutput = (item) => {
+			if (!item?.item_code) return;
+			if (!manufactureItem.item_code) {
+				toastStore.show({ title: __('Select the bulk item first.'), color: 'warning' });
+				return;
+			}
+			if (item.item_code === manufactureItem.item_code) {
+				toastStore.show({ title: __('Cut item cannot be the bulk item.'), color: 'warning' });
+				return;
+			}
+			if (splitOutputs.value.some((row) => row.item_code === item.item_code)) return;
+			const feet = feetFromName(item.item_name);
+			splitOutputs.value.push({
+				line_id: `sp_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+				item_code: item.item_code,
+				item_name: item.item_name,
+				uom: item.stock_uom,
+				source_qty: feet || 1,
+			});
+		};
+
+		const handleSplitItemPicked = (itemCode) => {
+			if (!itemCode) return;
+			const item = rawMaterialSearchResults.value.find((row) => row.item_code === itemCode);
+			if (item) onAddSplitOutput(item);
+			selectedRawMaterialItemCode.value = null;
+			rawMaterialSearchQuery.value = '';
+			rawMaterialSearchResults.value = [];
+		};
+
+		const removeSplitOutput = (row) => {
+			splitOutputs.value = splitOutputs.value.filter((r) => r.line_id !== row.line_id);
+		};
+
+		const onSelectorItem = (item) => {
+			if (bomMode.value === 'break') onAddSplitOutput(item);
+			else onAddRawMaterial(item);
 		};
 
 		const onAddRawMaterial = (item) => {
@@ -491,7 +665,7 @@ export default {
 			if (item) onAddRawMaterial(item);
 			selectedRawMaterialItemCode.value = null;
 			rawMaterialSearchQuery.value = '';
-			rawMaterialSearchResults.value = rawMaterialDefaultResults.value;
+			rawMaterialSearchResults.value = [];
 		};
 
 		const updateRawMaterialQty = (row, value) => {
@@ -504,6 +678,10 @@ export default {
 
 		const submitBom = async () => {
 			errorMessage.value = '';
+			if (bomMode.value === 'break') {
+				await submitSplitBoms();
+				return;
+			}
 			if (!manufactureItem.item_code) {
 				errorMessage.value = __('Select an item to manufacture.');
 				return;
@@ -645,6 +823,11 @@ export default {
 			invoiceCols,
 			selectorCols,
 			setPanel,
+			bomMode,
+			splitOutputs,
+			handleSplitItemPicked,
+			removeSplitOutput,
+			onSelectorItem,
 			manufactureItem,
 			selectedManufactureItemCode,
 			manufactureSearchQuery,

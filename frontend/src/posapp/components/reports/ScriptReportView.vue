@@ -223,7 +223,7 @@
 						{{ __('Total row always shown') }}
 					</span>
 				</div>
-				<div class="script-report-table-wrap">
+				<div class="script-report-table-wrap" @click="onTableClick">
 					<v-data-table
 						:headers="tableHeaders"
 						:items="displayRows"
@@ -239,18 +239,18 @@
 						:row-props="totalRowProps"
 					>
 						<template
-							v-for="column in visibleColumns"
+							v-for="(column, colIndex) in visibleColumns"
 							:key="column.fieldname"
 							#[`item.${column.fieldname}`]="{ item }"
 						>
 							<span
 								:class="[
+									'script-report-cell',
 									isNumeric(column) ? 'text-right d-block' : '',
 									item.__is_total ? 'script-report-total-cell' : '',
 								]"
-							>
-								{{ formatCell(item[column.fieldname], column) }}
-							</span>
+								v-html="renderCell(item, column, colIndex)"
+							/>
 						</template>
 						<template #no-data>
 							<div class="text-center text-medium-emphasis py-6">
@@ -288,7 +288,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, markRaw, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import DateFilterField from '../pos/shared/DateFilterField.vue';
 import { useUIStore } from '../../stores/uiStore';
@@ -311,6 +311,21 @@ const rows = ref([]);
 const visibleFieldnames = ref([]);
 const addTotalRow = ref(false);
 const applyingPeriod = ref(false);
+const reportFormatter = shallowRef(null);
+
+// Legacy "Label:Link/Doctype:120" column strings.
+const parseColumn = (column) => {
+	if (typeof column !== 'string') return column || {};
+	const [label, typePart = 'Data', width] = column.split(':');
+	const [fieldtype, options] = typePart.split('/');
+	return {
+		label,
+		fieldname: frappe?.scrub ? frappe.scrub(label) : label.toLowerCase().replace(/\s+/g, '_'),
+		fieldtype: fieldtype || 'Data',
+		options,
+		width: width ? Number(width) : undefined,
+	};
+};
 const page = ref(1);
 const itemsPerPage = ref(50);
 const pageSizeOptions = [10, 20, 50, 100, 200, 500];
@@ -322,7 +337,8 @@ const isNumeric = (column) =>
 	['Currency', 'Float', 'Int', 'Percent'].includes(column?.fieldtype);
 
 const normalizeOption = (row) => {
-	if (row == null || row === '') return null;
+	if (row == null) return null;
+	if (row === '') return { title: __('All'), value: '' };
 	if (typeof row === 'string' || typeof row === 'number') {
 		return { title: String(row), value: String(row) };
 	}
@@ -349,11 +365,10 @@ const selectOptions = (filter) => {
 	if (Array.isArray(raw)) {
 		return raw.map(normalizeOption).filter(Boolean);
 	}
-	return String(raw || '')
-		.split('\n')
-		.map((line) => line.trim())
-		.filter(Boolean)
-		.map((line) => ({ title: line, value: line }));
+	const lines = String(raw || '').split('\n').map((line) => line.trim());
+	return lines
+		.filter((line, index) => line || index === 0)
+		.map((line) => (line ? { title: line, value: line } : { title: __('All'), value: '' }));
 };
 
 const normalizeFilterValue = (filter, value) => {
@@ -478,6 +493,103 @@ const formatCell = (value, column) => {
 	return value;
 };
 
+// Same column shape Frappe's query report hands to frappe.format / report formatter.
+const formatterColumn = (column, colIndex) => ({
+	...column,
+	id: column.fieldname,
+	colIndex,
+});
+
+const defaultFormatter = (value, row, column, data) => {
+	if (typeof frappe?.format !== 'function') {
+		return frappe?.utils?.escape_html
+			? frappe.utils.escape_html(String(formatCell(value, column)))
+			: String(formatCell(value, column));
+	}
+	return frappe.format(value, column, { for_print: false, always_show_decimals: true }, data);
+};
+
+const renderCell = (item, column, colIndex) => {
+	const value = item[column.fieldname];
+	const col = formatterColumn(column, colIndex);
+	const data = { ...item };
+	delete data.__row_key;
+	delete data.__is_total;
+
+	if (item.__is_total) {
+		if (colIndex === 0 && (value == null || value === '')) {
+			return `<b>${__('Total')}</b>`;
+		}
+		if (value == null || value === '') return '';
+		// Total row: proxy first data row for currency, like Frappe.
+		const proxy = dataRows.value[0] || data;
+		try {
+			const html = reportFormatter.value
+				? reportFormatter.value(value, 0, col, { ...data, is_total_row: 1 }, (v, r, c) =>
+						defaultFormatter(v, r, c, proxy),
+					)
+				: defaultFormatter(value, 0, col, proxy);
+			return html ?? '';
+		} catch (error) {
+			return defaultFormatter(value, 0, col, proxy) ?? '';
+		}
+	}
+
+	try {
+		if (reportFormatter.value) {
+			return reportFormatter.value(value, 0, col, data, defaultFormatter) ?? '';
+		}
+		return defaultFormatter(value, 0, col, data) ?? '';
+	} catch (error) {
+		return defaultFormatter(value, 0, col, data) ?? '';
+	}
+};
+
+const parseLinkHref = (href) => {
+	if (!href) return null;
+	const match = href.match(/\/(?:app|desk)\/([^/?#]+)\/([^?#]+)/);
+	if (!match) return null;
+	const slug = decodeURIComponent(match[1]);
+	const name = decodeURIComponent(match[2]);
+	const doctype = slug
+		.split('-')
+		.map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+		.join(' ');
+	return { doctype, name };
+};
+
+const openLinkedDoc = (doctype, name, newTab = true) => {
+	if (!doctype || !name) return;
+	const url =
+		typeof frappe?.utils?.get_form_link === 'function'
+			? frappe.utils.get_form_link(doctype, name)
+			: `/desk/${encodeURIComponent(frappe?.router?.slug?.(doctype) || doctype)}/${encodeURIComponent(name)}`;
+	if (newTab) {
+		window.open(url, '_blank', 'noopener');
+		return;
+	}
+	window.location.href = url;
+};
+
+// Report links point at desk forms; open them in a new tab so the
+// report (filters, page, scroll) stays as-is in POS.
+const onTableClick = (event) => {
+	const anchor = event.target?.closest?.('a');
+	if (!anchor || !event.currentTarget.contains(anchor)) return;
+	if (anchor.getAttribute('onclick')) return;
+	let doctype = anchor.dataset?.doctype;
+	let name = anchor.dataset?.name || anchor.dataset?.value;
+	if (!doctype || !name) {
+		const parsed = parseLinkHref(anchor.getAttribute('href'));
+		if (!parsed) return;
+		doctype = parsed.doctype;
+		name = parsed.name;
+	}
+	event.preventDefault();
+	event.stopPropagation();
+	openLinkedDoc(doctype, name, true);
+};
+
 const currentFilters = () => {
 	const filters = {};
 	filterDefs.value.forEach((filter) => {
@@ -564,6 +676,8 @@ const loadReportDefinition = async () => {
 	}
 
 	const reportConfig = frappe.query_reports?.[reportName.value] || {};
+	reportFormatter.value =
+		typeof reportConfig.formatter === 'function' ? markRaw(reportConfig.formatter) : null;
 	const filters = (reportConfig.filters || message?.filters || []).map((filter) => ({ ...filter }));
 	filterDefs.value = filters;
 
@@ -620,12 +734,16 @@ const runReport = async () => {
 			},
 		});
 
-		const columns = (message?.columns || []).map((column, index) => ({
-			label: column.label || column.fieldname || `col_${index}`,
-			fieldname: column.fieldname || column.field || `col_${index}`,
-			fieldtype: column.fieldtype || 'Data',
-			width: column.width,
-		}));
+		const columns = (message?.columns || []).map((raw, index) => {
+			const column = parseColumn(raw);
+			return {
+				...column,
+				label: column.label || column.fieldname || `col_${index}`,
+				fieldname: column.fieldname || column.field || `col_${index}`,
+				fieldtype: column.fieldtype || 'Data',
+				width: column.width,
+			};
+		});
 		allColumns.value = columns;
 		addTotalRow.value = !!(message?.add_total_row || message?.raw_data?.add_total_row);
 		if (!visibleFieldnames.value.length) {
@@ -1064,6 +1182,17 @@ onMounted(async () => {
 
 .script-report-total-cell {
 	font-weight: 700;
+}
+
+.script-report-cell :deep(a) {
+	color: rgb(var(--v-theme-primary));
+	text-decoration: none;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.script-report-cell :deep(a:hover) {
+	text-decoration: underline;
 }
 
 .script-report-pager {

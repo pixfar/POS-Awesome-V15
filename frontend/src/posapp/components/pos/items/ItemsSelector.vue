@@ -139,7 +139,7 @@
 						</v-col>
 					</v-row>
 
-					<div v-if="totalPages > 1" class="items-pagination">
+					<div v-if="items_view === 'card' && totalPages > 1" class="items-pagination">
 						<span class="items-pagination__label">
 							{{ __("Page {0} of {1}", [currentPage, totalPages]) }}
 						</span>
@@ -604,12 +604,12 @@ const advancePage = async () => {
 		// Only advance if the next page actually has at least one item to show.
 		if (filteredItems.value.length > currentPage.value * pageSize.value) {
 			currentPage.value = nextPage;
-			// Without resetting scroll position, the viewport stays "near the
-			// bottom" pixel-wise, which would immediately look like "near end"
-			// again for the new page and cascade into advancing many pages at
-			// once from a single scroll gesture.
-			await nextTick();
-			itemsContainer.value?.scrollToItem?.(0);
+			// Card view swaps the page window, so scroll back to the top.
+			// List view appends rows and must keep the current scroll position.
+			if (items_view.value === "card") {
+				await nextTick();
+				itemsContainer.value?.scrollToItem?.(0);
+			}
 		}
 	} finally {
 		isAdvancingPage.value = false;
@@ -633,6 +633,10 @@ const displayedItems = computed(() => {
 		onlyBarcode: showOnlyBarcodeItemsRef.value,
 		limit: currentPage.value * pageSize.value,
 	});
+	// List view keeps every loaded row so scrolling appends instead of paging.
+	if (items_view.value !== "card") {
+		return upToCurrentPage;
+	}
 	return upToCurrentPage.slice((currentPage.value - 1) * pageSize.value);
 });
 
@@ -834,6 +838,38 @@ const {
 // Template ref for the ItemsSelectorCards component — used to measure the actual
 // container width so cardColumns is based on the panel width, not the full window.
 const itemsContainer = ref<any>(null);
+const itemsTable = ref<any>(null);
+
+const listWrapper = () => {
+	const tableEl = itemsTable.value?.getTableElement?.();
+	return tableEl?.querySelector?.(".v-table__wrapper") || null;
+};
+
+let fillingList = false;
+const fillListIfNeeded = async () => {
+	if (fillingList || items_view.value === "card") return;
+	fillingList = true;
+	try {
+		for (let i = 0; i < 30; i++) {
+			await nextTick();
+			if (items_view.value === "card" || currentPage.value >= totalPages.value) break;
+			const el = listWrapper();
+			if (!el || el.scrollHeight > el.clientHeight + 8) break;
+			const before = currentPage.value;
+			await advancePage();
+			if (currentPage.value === before) break;
+		}
+	} finally {
+		fillingList = false;
+	}
+};
+
+watch(
+	[items_view, displayedItems, () => totalPages.value],
+	() => {
+		void fillListIfNeeded();
+	},
+);
 
 const itemSelectorLayoutLifecycle = useItemsSelectorLayoutLifecycle({
 	displayedItems,

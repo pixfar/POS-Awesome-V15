@@ -500,19 +500,18 @@ export default {
 			return Array.isArray(message) ? message : [];
 		};
 
-		// Opening the item search lists items straight away (first page of the
-		// catalogue) instead of waiting for the user to type.
-		const browseItemsOnOpen = (open) => {
-			if (open && !itemSearchResults.value.length && !itemSearchLoading.value) {
-				searchItems(itemSearchQuery.value || '');
+		const browseItemsOnOpen = () => {
+			if ((itemSearchQuery.value || '').trim().length < 2) {
+				itemSearchResults.value = [];
 			}
 		};
 
 		const searchItems = async (searchText = '') => {
 			const trimmed = String(searchText || '').trim();
-			// Empty: browse the first page of items. One character is too broad
-			// to search, so the current list stays until there are two.
-			if (trimmed.length === 1) return;
+			if (trimmed.length < 2) {
+				itemSearchResults.value = [];
+				return;
+			}
 			itemSearchTerm = trimmed;
 			itemSearchLoading.value = true;
 			try {

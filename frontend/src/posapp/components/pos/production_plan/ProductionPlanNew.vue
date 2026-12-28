@@ -5,6 +5,10 @@
 				<v-card class="h-100 d-flex flex-column pos-themed-card purchase-invoice-card" flat>
 					<v-card-text class="flex-grow-1 overflow-y-auto pa-3 pa-md-4">
 						<div class="invoice-sections">
+							<v-btn-toggle v-model="planMode" mandatory density="compact" color="primary" class="mb-2">
+								<v-btn value="manufacture" class="text-none">{{ __("Manufacture") }}</v-btn>
+								<v-btn value="break" class="text-none">{{ __("Break Item") }}</v-btn>
+							</v-btn-toggle>
 							<div class="invoice-top-grid purchase-top-grid">
 								<v-card flat class="invoice-section-card pos-themed-card">
 									<div class="invoice-section-heading">
@@ -78,17 +82,59 @@
 
 							<v-card flat class="invoice-section-card invoice-items-card pos-themed-card">
 								<div class="invoice-section-heading">
-									<h3 class="invoice-section-heading__title">{{ __("Production Items") }}</h3>
+									<h3 class="invoice-section-heading__title">
+										{{ planMode === "break" ? __("Break Into") : __("Production Items") }}
+									</h3>
 									<p class="text-caption text-medium-emphasis mb-0">
-										{{ __("Only items with an active default BOM can be planned for production") }}
-										{{ __("Only one item can be planned per production plan.") }}
+										<template v-if="planMode === 'break'">
+											{{ __("Pick the bulk item, then set how many of each cut item to produce. Source qty is checked against the cut BOMs.") }}
+										</template>
+										<template v-else>
+											{{ __("Only items with an active default BOM can be planned for production") }}
+											{{ __("Only one item can be planned per production plan.") }}
+										</template>
 									</p>
+									<div v-if="planMode === 'break'" class="purchase-search-toolbar">
+										<v-autocomplete
+											v-model="breakSource"
+											v-model:search="breakSourceQuery"
+											:items="breakSourceResults"
+											:loading="breakSourceLoading"
+											item-title="item_name"
+											item-value="item_code"
+											return-object
+											:label="__('Bulk item')"
+											:custom-filter="() => true"
+											density="compact"
+											variant="outlined"
+											hide-details
+											clearable
+											class="pos-themed-input mb-2"
+											@update:search="searchBreakSource"
+											@update:model-value="onBreakSourcePicked"
+										/>
+										<v-text-field
+											:model-value="breakSourceNeeded"
+											type="number"
+											:label="__('Qty need')"
+											:suffix="breakSource?.stock_uom || ''"
+											density="compact"
+											variant="outlined"
+											hide-details
+											readonly
+											class="pos-themed-input mb-2"
+										/>
+										<div class="text-caption text-medium-emphasis mb-2">
+											{{ __("Bulk needed") }}: {{ breakSourceNeeded }}
+											{{ breakSource?.stock_uom || "" }}
+										</div>
+									</div>
 								</div>
 								<div class="purchase-search-toolbar">
 									<v-autocomplete
 										v-model:search="itemSearchQuery"
 										:model-value="selectedSearchItemCode"
-										:items="itemSearchResults"
+										:items="planMode === 'break' ? breakSearchResults : itemSearchResults"
 										:loading="itemSearchLoading"
 										:disabled="hasReachedItemLimit"
 										item-title="item_name"
@@ -374,7 +420,74 @@ export default {
 			planItems.value.reduce((sum, row) => sum + Number(row.qty || 0), 0),
 		);
 
-		const hasReachedItemLimit = computed(() => planItems.value.length >= 1);
+		const planMode = ref('manufacture');
+		const breakSource = ref(null);
+		const breakSourceQuery = ref('');
+		const breakSourceResults = ref([]);
+		const breakSourceLoading = ref(false);
+		const breakSourceQty = ref(0);
+		const breakOutputs = ref([]);
+		let breakSourceTimeout = null;
+
+		const hasReachedItemLimit = computed(() =>
+			planMode.value === 'break' ? !breakSource.value : planItems.value.length >= 1,
+		);
+
+		const breakSourceNeeded = computed(() =>
+			planItems.value.reduce((sum, row) => {
+				const bomQty = Number(row.bom_qty) || 1;
+				return sum + (Number(row.source_qty) || 0) * (Number(row.qty) || 0) / bomQty;
+			}, 0),
+		);
+
+		const searchBreakSource = (term) => {
+			clearTimeout(breakSourceTimeout);
+			breakSourceTimeout = setTimeout(async () => {
+				breakSourceLoading.value = true;
+				try {
+					const { message } = await frappe.call({
+						method: 'posawesome.posawesome.api.boms.search_bom_items',
+						args: { search_text: term || '', limit: 20, stock_items_only: 1 },
+					});
+					breakSourceResults.value = message || [];
+				} catch (e) {
+					breakSourceResults.value = [];
+				} finally {
+					breakSourceLoading.value = false;
+				}
+			}, 250);
+		};
+
+		const onBreakSourcePicked = async (value) => {
+			const item = typeof value === 'string'
+				? breakSourceResults.value.find((row) => row.item_code === value)
+				: value;
+			breakSource.value = item || null;
+			planItems.value = [];
+			breakOutputs.value = [];
+			if (!item?.item_code) return;
+			try {
+				const { message } = await frappe.call({
+					method: 'posawesome.posawesome.api.boms.get_split_outputs',
+					args: { source_item: item.item_code },
+				});
+				breakOutputs.value = message || [];
+				if (!breakOutputs.value.length) {
+					toastStore.show({
+						title: __('No break BOMs for this item. Create them on the BOM page first.'),
+						color: 'warning',
+					});
+				}
+			} catch (e) {
+				toastStore.show({ title: e?.message || __('Failed to load cut items'), color: 'error' });
+			}
+		};
+
+		watch(planMode, () => {
+			planItems.value = [];
+			breakSource.value = null;
+			breakOutputs.value = [];
+		});
 
 		const requiredDateDisplay = computed({
 			get: () => {
@@ -430,17 +543,26 @@ export default {
 				});
 				defaultItemResults.value = message || [];
 				if (!itemSearchQuery.value || itemSearchQuery.value.trim().length < 2) {
-					itemSearchResults.value = defaultItemResults.value;
+					itemSearchResults.value = [];
 				}
 			} catch (e) {
 				console.error('Failed to load default manufacturable items', e);
 			}
 		};
 
+		const breakSearchResults = computed(() => {
+			const term = String(itemSearchQuery.value || '').trim().toLowerCase();
+			if (term.length < 2) return [];
+			return breakOutputs.value.filter((row) =>
+				`${row.item_code} ${row.item_name} ${row.bom_no}`.toLowerCase().includes(term),
+			);
+		});
+
 		const handleItemSearchUpdate = (term) => {
+			if (planMode.value === 'break') return;
 			if (itemSearchTimeout) clearTimeout(itemSearchTimeout);
 			if (!term || term.trim().length < 2) {
-				itemSearchResults.value = defaultItemResults.value;
+				itemSearchResults.value = [];
 				return;
 			}
 			itemSearchTimeout = setTimeout(async () => {
@@ -466,12 +588,23 @@ export default {
 				existing.qty += 1;
 				return;
 			}
-			if (planItems.value.length >= 1) {
+			if (planMode.value !== 'break' && planItems.value.length >= 1) {
 				toastStore.show({
 					title: __('Only one production item is allowed per plan. Remove the current item to add a different one.'),
 					color: 'warning',
 				});
 				return;
+			}
+			if (planMode.value === 'break') {
+				const allowed = breakOutputs.value.find((row) => row.item_code === item.item_code || row.bom_no === item.bom_no);
+				if (!allowed) {
+					toastStore.show({
+						title: __('This item is not a cut of the selected bulk item.'),
+						color: 'warning',
+					});
+					return;
+				}
+				item = { ...item, ...allowed, stock_uom: allowed.uom || item.stock_uom };
 			}
 			planItems.value.unshift({
 				line_id: `pp_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
@@ -479,8 +612,10 @@ export default {
 				item_name: item.item_name,
 				item_group: item.item_group,
 				bom_no: item.bom_no,
-				uom: item.stock_uom,
+				uom: item.stock_uom || item.uom,
 				qty: 1,
+				bom_qty: item.bom_qty || 1,
+				source_qty: item.source_qty || 0,
 				custom_default_weigt_of_measure: item.custom_default_weigt_of_measure || 0,
 			});
 		};
@@ -489,11 +624,12 @@ export default {
 		// twice (its default BOM and another active one).
 		const handleSearchItemPicked = (bomNo) => {
 			if (!bomNo) return;
-			const item = itemSearchResults.value.find((row) => row.bom_no === bomNo);
+			const pool = planMode.value === 'break' ? breakOutputs.value : itemSearchResults.value;
+			const item = pool.find((row) => row.bom_no === bomNo) || itemSearchResults.value.find((row) => row.bom_no === bomNo);
 			if (item) onAddItem(item);
 			selectedSearchItemCode.value = null;
 			itemSearchQuery.value = '';
-			itemSearchResults.value = defaultItemResults.value;
+			itemSearchResults.value = [];
 		};
 
 		const cameraScanner = ref(null);
@@ -624,7 +760,7 @@ export default {
 			const fgQty = Number(item?.qty) || 0;
 			if (rawMaterialsLoading.value) return;
 
-			if (!rawMaterialsEdited.value || bomNo !== rawSourceBom) {
+			if (planItems.value.length !== 1 || !rawMaterialsEdited.value || bomNo !== rawSourceBom) {
 				loadRawMaterialsFromBom(bomRows);
 			} else {
 				const ratio = rawSourceQty > 0 ? fgQty / rawSourceQty : 1;
@@ -716,6 +852,16 @@ export default {
 				errorMessage.value = __('Add at least one item.');
 				return;
 			}
+			if (planMode.value === 'break') {
+				if (!breakSource.value?.item_code) {
+					errorMessage.value = __('Select the bulk item.');
+					return;
+				}
+				if (!Number(breakSourceNeeded.value)) {
+					errorMessage.value = __('Qty need is required to complete this plan.');
+					return;
+				}
+			}
 			if (rawMaterialsEdited.value && !rawMaterials.value.some((rm) => Number(rm.qty) > 0)) {
 				errorMessage.value = __('Add at least one raw material with quantity.');
 				return;
@@ -738,7 +884,10 @@ export default {
 								uom: row.uom,
 								planned_start_date: requiredDate.value,
 							})),
-							raw_materials: rawMaterialsEdited.value
+							break_mode: planMode.value === 'break' ? 1 : 0,
+							source_item: planMode.value === 'break' ? breakSource.value?.item_code : null,
+							source_qty: planMode.value === 'break' ? breakSourceNeeded.value : null,
+							raw_materials: planMode.value !== 'break' && rawMaterialsEdited.value
 								? rawMaterials.value
 										.filter((rm) => Number(rm.qty) > 0)
 										.map((rm) => ({ item_code: rm.item_code, qty: rm.qty }))
@@ -791,6 +940,16 @@ export default {
 			warehouseOptions,
 			warehouseLoading,
 			requiredDateDisplay,
+			planMode,
+			breakSource,
+			breakSourceQuery,
+			breakSourceResults,
+			breakSourceLoading,
+			breakSourceQty,
+			breakSourceNeeded,
+			breakSearchResults,
+			searchBreakSource,
+			onBreakSourcePicked,
 			planItems,
 			totalQty,
 			submitLoading,
