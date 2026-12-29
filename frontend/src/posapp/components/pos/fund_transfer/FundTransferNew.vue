@@ -10,31 +10,33 @@
 								<div class="create-header">
 									<div class="create-header__grid">
 										<div class="create-header__field">
-											<v-text-field
-												:model-value="paidFrom"
-												:label="__('Company Default Cash Account')"
+											<v-select
+												v-model="paidFrom"
+												:items="accountOptions"
+												item-title="name"
+												item-value="name"
+												:label="__('Account Paid From')"
 												density="compact"
 												variant="outlined"
 												color="primary"
 												hide-details
-												readonly
-												:loading="paidFromLoading"
+												:loading="paidFromLoading || paidToLoading"
 												prepend-inner-icon="mdi-bank-outline"
 												class="pos-themed-input"
 											/>
 										</div>
 										<div class="create-header__metric">
 											<v-text-field
-												:model-value="closingBalanceLoading ? '…' : (closingBalance === null ? '—' : formatCurrency(closingBalance))"
-												:label="__('Closing Balance')"
+												:model-value="paidFromBalanceLoading ? '…' : (paidFromBalance === null ? '—' : formatCurrency(paidFromBalance))"
+												:label="__('Paid From Closing Balance')"
 												readonly
 												density="compact"
 												variant="outlined"
 												hide-details
 												class="pos-themed-input create-header__metric-field"
 												:class="{
-													'create-header__metric-field--due': closingBalance !== null && closingBalance < 0,
-													'create-header__metric-field--clear': closingBalance === null || closingBalance >= 0,
+													'create-header__metric-field--due': paidFromBalance !== null && paidFromBalance < 0,
+													'create-header__metric-field--clear': paidFromBalance === null || paidFromBalance >= 0,
 												}"
 											/>
 										</div>
@@ -44,6 +46,21 @@
 												:label="__('Posting Date')"
 												:clearable="false"
 												field-class="pos-themed-input"
+											/>
+										</div>
+										<div class="create-header__metric">
+											<v-text-field
+												:model-value="closingBalanceLoading ? '…' : (closingBalance === null ? '—' : formatCurrency(closingBalance))"
+												:label="__('Paid To Closing Balance')"
+												readonly
+												density="compact"
+												variant="outlined"
+												hide-details
+												class="pos-themed-input create-header__metric-field"
+												:class="{
+													'create-header__metric-field--due': closingBalance !== null && closingBalance < 0,
+													'create-header__metric-field--clear': closingBalance === null || closingBalance >= 0,
+												}"
 											/>
 										</div>
 									</div>
@@ -116,7 +133,7 @@
 						</div>
 						<v-btn
 							:loading="submitLoading"
-							:disabled="submitLoading || !amount || !paidTo || !modeOfPayment"
+							:disabled="submitLoading || !amount || !paidFrom || !paidTo || !modeOfPayment"
 							size="large"
 							color="primary"
 							class="text-none purchase-pay-btn"
@@ -142,7 +159,7 @@
 
 <script>
 import { useMobileErrorToast } from '../../../composables/core/useMobileErrorToast';
-import { ref, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import format from '../../../format';
 import { useUIStore } from '../../../stores/uiStore.js';
@@ -166,10 +183,14 @@ export default {
 		const pos_profile = ref(uiStore.posProfile || {});
 		const company = pos_profile.value?.company || null;
 
-		const paidFrom = ref('');
+		const paidFrom = ref(null);
+		const defaultPaidFrom = ref(null);
 		const paidFromLoading = ref(false);
 
-		const paidToOptions = ref([]);
+		const accountOptions = ref([]);
+		const paidToOptions = computed(() =>
+			accountOptions.value.filter((row) => row.name !== paidFrom.value),
+		);
 		const paidToLoading = ref(false);
 		const paidTo = ref(null);
 
@@ -184,27 +205,40 @@ export default {
 		const submitLoading = ref(false);
 		const errorMessage = ref('');
 
-		// Closing balance of the selected "Account Paid To".
-		const closingBalance = ref(null);
-		const closingBalanceLoading = ref(false);
-		const loadClosingBalance = async (account) => {
-			closingBalance.value = null;
-			if (!account) return;
-			closingBalanceLoading.value = true;
-			try {
-				const { message } = await frappe.call({
-					method: 'posawesome.posawesome.api.fund_transfer.get_account_closing_balance',
-					args: { account, company },
-				});
-				// Ignore a late answer for an account that's no longer selected.
-				if (paidTo.value === account) closingBalance.value = Number(message?.balance || 0);
-			} catch (e) {
-				console.error('Failed to load closing balance', e);
-			} finally {
-				closingBalanceLoading.value = false;
-			}
+		// Closing balance of whichever account `selected` holds.
+		const useClosingBalance = (selected) => {
+			const balance = ref(null);
+			const loading = ref(false);
+			const load = async (account) => {
+				balance.value = null;
+				loading.value = Boolean(account);
+				if (!account) return;
+				try {
+					const { message } = await frappe.call({
+						method: 'posawesome.posawesome.api.fund_transfer.get_account_closing_balance',
+						args: { account, company },
+					});
+					// Ignore a late answer for an account that's no longer selected.
+					if (selected.value === account) balance.value = Number(message?.balance || 0);
+				} catch (e) {
+					console.error('Failed to load closing balance', e);
+				} finally {
+					if (selected.value === account) loading.value = false;
+				}
+			};
+			watch(selected, load);
+			return { balance, loading, load };
 		};
-		watch(paidTo, loadClosingBalance);
+		const {
+			balance: paidFromBalance,
+			loading: paidFromBalanceLoading,
+			load: loadPaidFromBalance,
+		} = useClosingBalance(paidFrom);
+		const { balance: closingBalance, loading: closingBalanceLoading } = useClosingBalance(paidTo);
+
+		watch(paidFrom, (account) => {
+			if (account && account === paidTo.value) paidTo.value = null;
+		});
 
 		// "Fund Receive Voucher" popup shown after submit.
 		const voucherDialog = ref(false);
@@ -251,7 +285,8 @@ export default {
 					method: 'posawesome.posawesome.api.fund_transfer.get_paid_from_account',
 					args: { company },
 				});
-				paidFrom.value = message?.account || '';
+				defaultPaidFrom.value = message?.account || null;
+			if (!paidFrom.value) paidFrom.value = defaultPaidFrom.value;
 			} catch (e) {
 				errorMessage.value = e?.message || __('Failed to load the source account');
 			} finally {
@@ -266,7 +301,7 @@ export default {
 					method: 'posawesome.posawesome.api.fund_transfer.get_paid_to_account_options',
 					args: { company },
 				});
-				paidToOptions.value = message || [];
+				accountOptions.value = message || [];
 			} catch (e) {
 				errorMessage.value = e?.message || __('Failed to load Cash In Hand accounts');
 			} finally {
@@ -290,6 +325,8 @@ export default {
 
 		const resetForm = () => {
 			postingDate.value = getTodayDate();
+			if (paidFrom.value === defaultPaidFrom.value) loadPaidFromBalance(paidFrom.value);
+			paidFrom.value = defaultPaidFrom.value;
 			paidTo.value = null;
 			modeOfPayment.value = null;
 			amount.value = null;
@@ -299,8 +336,16 @@ export default {
 		const submitTransfer = async () => {
 			errorMessage.value = '';
 
+			if (!paidFrom.value) {
+				errorMessage.value = __('Select an Account Paid From.');
+				return;
+			}
 			if (!paidTo.value) {
 				errorMessage.value = __('Select an Account Paid To.');
+				return;
+			}
+			if (paidFrom.value === paidTo.value) {
+				errorMessage.value = __('Account Paid From and Account Paid To must be different.');
 				return;
 			}
 			if (!modeOfPayment.value) {
@@ -320,6 +365,7 @@ export default {
 						data: {
 							company,
 							posting_date: postingDate.value,
+							paid_from: paidFrom.value,
 							paid_to: paidTo.value,
 							mode_of_payment: modeOfPayment.value,
 							amount: amount.value,
@@ -352,6 +398,9 @@ export default {
 		return {
 			paidFrom,
 			paidFromLoading,
+			accountOptions,
+			paidFromBalance,
+			paidFromBalanceLoading,
 			paidToOptions,
 			paidToLoading,
 			paidTo,

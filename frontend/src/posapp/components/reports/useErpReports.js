@@ -65,6 +65,11 @@ const reportGroups = [
 				icon: 'mdi-cash-multiple',
 			},
 			{
+				title: 'Monthly Financial Summary Report',
+				name: 'Monthly Financial Summary Report',
+				icon: 'mdi-calendar-month-outline',
+			},
+			{
 				title: 'Warehouse Wised Fund Receive Report',
 				name: 'Warehouse Wise Owner Fund Transfer Report',
 				icon: 'mdi-bank-transfer',
@@ -220,6 +225,11 @@ const reportGroups = [
 				title: 'Production Requirement Report for KS',
 				name: 'Production Requirement Report for KS',
 				icon: 'mdi-clipboard-list-outline',
+			},
+			{
+				title: 'B S P Stock & Casting Priority Report',
+				name: 'B S P Stock and Casting Priority Report',
+				icon: 'mdi-format-list-numbered',
 			},
 			{
 				title: 'Showroom Wise Low Stock Summary Report',

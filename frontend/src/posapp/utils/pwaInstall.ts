@@ -16,7 +16,7 @@ export function initPwaInstall() {
 	if (!document.querySelector('link[rel="manifest"]')) {
 		const link = document.createElement("link");
 		link.rel = "manifest";
-		link.href = "/manifest.json";
+		link.href = (window as any).frappe?.boot?.pos_app_manifest || "/manifest.json";
 		document.head.appendChild(link);
 	}
 

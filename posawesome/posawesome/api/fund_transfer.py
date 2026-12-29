@@ -68,8 +68,8 @@ def _sum_not_cancelled(doctype, field, filters, or_filters):
 
 @frappe.whitelist()
 def get_paid_from_account(company=None):
-	"""Company's default cash account -- fixed, display-only Account Paid
-	From for the Fund Transfer form."""
+	"""Company's default cash account -- the preselected Account Paid From
+	on the Fund Transfer form."""
 	_require_fund_transfer_manager()
 
 	company = company or _default_company()
@@ -82,8 +82,8 @@ def get_paid_from_account(company=None):
 @frappe.whitelist()
 def get_paid_to_account_options(company=None):
 	"""Leaf accounts under the same Cash In Hand group as the company's
-	default cash account, excluding that account itself -- the set of
-	showroom cash accounts a Fund Transfer can be sent to."""
+	default cash account, that account included -- the cash accounts a Fund
+	Transfer can move money between."""
 	_require_fund_transfer_manager()
 
 	company = company or _default_company()
@@ -101,7 +101,6 @@ def get_paid_to_account_options(company=None):
 			'parent_account': parent_account,
 			'is_group': 0,
 			'company': company,
-			'name': ['!=', default_account],
 		},
 		fields=['name', 'account_name'],
 		order_by='account_name asc',
@@ -116,9 +115,8 @@ def get_mode_of_payment_options():
 
 @frappe.whitelist()
 def create_fund_transfer(data):
-	"""Internal Transfer Payment Entry moving cash from the company's
-	central default_cash_account out to a showroom's own cash account
-	(the reverse direction of a BSP Daily Deposit)."""
+	"""Internal Transfer Payment Entry moving cash between two Cash In Hand
+	accounts. The source defaults to the company's default_cash_account."""
 	_require_fund_transfer_manager()
 
 	data = _parse_json(data)
@@ -143,12 +141,16 @@ def create_fund_transfer(data):
 
 	default_account = _default_cash_account(company)
 
+	paid_from = data.get('paid_from') or default_account
+
 	# Re-validate against the server-computed option set rather than trusting
-	# the client's paid_to value outright -- this is money leaving the
-	# company's central account.
+	# the client's account values outright.
 	allowed_accounts = {row.name for row in get_paid_to_account_options(company)}
-	if paid_to not in allowed_accounts:
-		frappe.throw(_('{0} is not a valid Cash In Hand account for this company.').format(paid_to))
+	for account in (paid_from, paid_to):
+		if account not in allowed_accounts:
+			frappe.throw(_('{0} is not a valid Cash In Hand account for this company.').format(account))
+	if paid_from == paid_to:
+		frappe.throw(_('Account Paid From and Account Paid To must be different.'))
 
 	posting_date = data.get('posting_date') or today()
 
@@ -157,7 +159,7 @@ def create_fund_transfer(data):
 	pe.company = company
 	pe.posting_date = posting_date
 	pe.mode_of_payment = mode_of_payment
-	pe.paid_from = default_account
+	pe.paid_from = paid_from
 	pe.paid_to = paid_to
 	pe.paid_amount = amount
 	pe.received_amount = amount
@@ -281,6 +283,7 @@ def get_fund_transfers_list(
 		search_or = [
 			[DOCTYPE, 'name', 'like', like],
 			[DOCTYPE, 'paid_to', 'like', like],
+			[DOCTYPE, 'paid_from', 'like', like],
 		]
 		if warehouse_or:
 			# Can't nest OR groups — AND on custom_warehouse, OR for search.
@@ -385,7 +388,7 @@ def _voucher_balances(doc, amount):
 
 @frappe.whitelist()
 def get_account_closing_balance(account, company=None):
-	"""Current closing balance of a "Account Paid To" option, shown on the
+	"""Current closing balance of a cash account option, shown on the
 	New Fund Transfer screen when the account is picked."""
 	_require_fund_transfer_manager()
 	company = company or _default_company()

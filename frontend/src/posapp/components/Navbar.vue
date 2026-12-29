@@ -330,7 +330,7 @@ export default {
 			],
 			items: [],
 			company: "POS Awesome",
-			companyImg: posLogo,
+			companyImg: (typeof frappe !== "undefined" && frappe?.boot?.pos_app_logo) || posLogo,
 			showAboutDialog: false,
 			settingsPanelOpen: false,
 			lastSyncTotalsSnapshot: { pending: 0, synced: 0, drafted: 0 },

@@ -11,7 +11,7 @@
 			const bootLogo =
 				window.frappe &&
 				frappe.boot &&
-				(frappe.boot.app_logo_url || frappe.boot.logo_url);
+				(frappe.boot.pos_app_logo || frappe.boot.app_logo_url || frappe.boot.logo_url);
 			if (bootLogo) {
 				return bootLogo;
 			}

@@ -223,7 +223,7 @@
 						{{ __('Total row always shown') }}
 					</span>
 				</div>
-				<div class="script-report-table-wrap" @click="onTableClick">
+				<div ref="tableWrap" class="script-report-table-wrap" @click="onTableClick">
 					<v-data-table
 						:headers="tableHeaders"
 						:items="displayRows"
@@ -288,10 +288,11 @@
 </template>
 
 <script setup>
-import { computed, markRaw, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, markRaw, nextTick, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import DateFilterField from '../pos/shared/DateFilterField.vue';
 import { useUIStore } from '../../stores/uiStore';
+import { loadReportState, resolvePosDetailRoute, saveReportState } from '../../utils/reportDocumentLinks';
 
 const __ = window.__ || ((text) => text);
 const route = useRoute();
@@ -312,6 +313,7 @@ const visibleFieldnames = ref([]);
 const addTotalRow = ref(false);
 const applyingPeriod = ref(false);
 const reportFormatter = shallowRef(null);
+const tableWrap = ref(null);
 
 // Legacy "Label:Link/Doctype:120" column strings.
 const parseColumn = (column) => {
@@ -558,36 +560,79 @@ const parseLinkHref = (href) => {
 	return { doctype, name };
 };
 
-const openLinkedDoc = (doctype, name, newTab = true) => {
-	if (!doctype || !name) return;
-	const url =
-		typeof frappe?.utils?.get_form_link === 'function'
-			? frappe.utils.get_form_link(doctype, name)
-			: `/desk/${encodeURIComponent(frappe?.router?.slug?.(doctype) || doctype)}/${encodeURIComponent(name)}`;
-	if (newTab) {
-		window.open(url, '_blank', 'noopener');
-		return;
-	}
-	window.location.href = url;
+const rememberReportState = () => {
+	const scroller = tableWrap.value?.querySelector('.v-table__wrapper');
+	saveReportState({
+		reportName: reportName.value,
+		filters: { ...filterValues },
+		hiddenColumns: allColumns.value
+			.map((column) => column.fieldname)
+			.filter((name) => !visibleFieldnames.value.includes(name)),
+		page: page.value,
+		itemsPerPage: itemsPerPage.value,
+		scrollTop: scroller?.scrollTop || 0,
+		scrollLeft: scroller?.scrollLeft || 0,
+	});
 };
 
-// Report links point at desk forms; open them in a new tab so the
-// report (filters, page, scroll) stays as-is in POS.
+const restoreReportState = async (state) => {
+	itemsPerPage.value = state.itemsPerPage || itemsPerPage.value;
+	await nextTick();
+	page.value = Math.min(state.page || 1, pageCount.value);
+	await nextTick();
+	const scroller = tableWrap.value?.querySelector('.v-table__wrapper');
+	if (scroller) {
+		scroller.scrollTop = state.scrollTop || 0;
+		scroller.scrollLeft = state.scrollLeft || 0;
+	}
+};
+
+let openingLink = false;
+const openLinkedDoc = async (doctype, name, href, newTab = false) => {
+	if (!doctype || !name || openingLink) return;
+	const deskUrl =
+		href ||
+		(typeof frappe?.utils?.get_form_link === 'function'
+			? frappe.utils.get_form_link(doctype, name)
+			: `/desk/${encodeURIComponent(frappe?.router?.slug?.(doctype) || doctype)}/${encodeURIComponent(name)}`);
+	openingLink = true;
+	const origin = route.fullPath;
+	try {
+		const posRoute = await resolvePosDetailRoute(doctype, name);
+		if (newTab) {
+			window.open(posRoute ? router.resolve(posRoute).href : deskUrl, '_blank', 'noopener');
+			return;
+		}
+		if (route.fullPath !== origin) return;
+		rememberReportState();
+		if (posRoute) {
+			await router.push(posRoute);
+		} else {
+			window.location.assign(deskUrl);
+		}
+	} finally {
+		openingLink = false;
+	}
+};
+
+// Same-tab navigation: the POS detail page when there is one, else the desk form.
 const onTableClick = (event) => {
 	const anchor = event.target?.closest?.('a');
 	if (!anchor || !event.currentTarget.contains(anchor)) return;
 	if (anchor.getAttribute('onclick')) return;
+	const href = anchor.getAttribute('href');
 	let doctype = anchor.dataset?.doctype;
 	let name = anchor.dataset?.name || anchor.dataset?.value;
 	if (!doctype || !name) {
-		const parsed = parseLinkHref(anchor.getAttribute('href'));
+		const parsed = parseLinkHref(href);
 		if (!parsed) return;
 		doctype = parsed.doctype;
 		name = parsed.name;
 	}
 	event.preventDefault();
 	event.stopPropagation();
-	openLinkedDoc(doctype, name, true);
+	const deskHref = href && /\/(?:app|desk)\//.test(href) ? href : null;
+	openLinkedDoc(doctype, name, deskHref, event.ctrlKey || event.metaKey);
 };
 
 const currentFilters = () => {
@@ -663,7 +708,7 @@ const onFilterChanged = (filter) => {
 	}
 };
 
-const loadReportDefinition = async () => {
+const loadReportDefinition = async (saved = null) => {
 	ensureQueryReportStub();
 	reportTitle.value = reportName.value;
 	const { message } = await frappe.call({
@@ -676,6 +721,7 @@ const loadReportDefinition = async () => {
 	}
 
 	const reportConfig = frappe.query_reports?.[reportName.value] || {};
+	if (reportConfig.pos_title) reportTitle.value = reportConfig.pos_title;
 	reportFormatter.value =
 		typeof reportConfig.formatter === 'function' ? markRaw(reportConfig.formatter) : null;
 	const filters = (reportConfig.filters || message?.filters || []).map((filter) => ({ ...filter }));
@@ -695,6 +741,14 @@ const loadReportDefinition = async () => {
 	// Apply period defaults (Expense Report etc.) after filter values exist.
 	const periodFilter = filters.find((filter) => filter.fieldname === 'period' && filter.on_change);
 	if (periodFilter) onFilterChanged(periodFilter);
+
+	if (saved?.filters) {
+		filters.forEach((filter) => {
+			if (filter.fieldname in saved.filters) {
+				filterValues[filter.fieldname] = saved.filters[filter.fieldname];
+			}
+		});
+	}
 };
 
 const searchLink = async (filter, txt = '') => {
@@ -719,7 +773,7 @@ const searchLink = async (filter, txt = '') => {
 	}
 };
 
-const runReport = async () => {
+const runReport = async (saved = null) => {
 	loading.value = true;
 	errorMessage.value = '';
 	try {
@@ -744,13 +798,21 @@ const runReport = async () => {
 				width: column.width,
 			};
 		});
+		// Keep user-hidden columns hidden; columns new to this run start visible.
+		const hidden = new Set([
+			...(saved?.hiddenColumns || []),
+			...allColumns.value
+				.map((column) => column.fieldname)
+				.filter((name) => !visibleFieldnames.value.includes(name)),
+		]);
 		allColumns.value = columns;
 		addTotalRow.value = !!(message?.add_total_row || message?.raw_data?.add_total_row);
-		if (!visibleFieldnames.value.length) {
+		if (!visibleFieldnames.value.length && !saved?.hiddenColumns?.length) {
 			visibleFieldnames.value = columns.map((column) => column.fieldname);
 		} else {
-			const allowed = new Set(columns.map((column) => column.fieldname));
-			visibleFieldnames.value = visibleFieldnames.value.filter((name) => allowed.has(name));
+			visibleFieldnames.value = columns
+				.map((column) => column.fieldname)
+				.filter((name) => !hidden.has(name));
 			if (!visibleFieldnames.value.length) {
 				visibleFieldnames.value = columns.map((column) => column.fieldname);
 			}
@@ -863,7 +925,7 @@ const buildPrintHtml = (printSettings = {}) => {
 		.join('');
 	// Self-contained HTML — wkhtmltopdf cannot resolve desk host CSS/assets.
 	return `<!doctype html><html><head><meta charset="utf-8"/>
-		<title>${frappe.utils.escape_html(reportName.value)}</title>
+		<title>${frappe.utils.escape_html(reportTitle.value || reportName.value)}</title>
 		<style>
 			body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#111;margin:16px}
 			h2{font-size:16px;margin:0 0 8px;text-align:center}
@@ -873,7 +935,7 @@ const buildPrintHtml = (printSettings = {}) => {
 			th{background:#0b3d91;color:#fff;font-weight:600}
 			tr:nth-child(even) td{background:#f5f8ff}
 		</style></head><body>
-		<h2>${frappe.utils.escape_html(reportName.value)}</h2>
+		<h2>${frappe.utils.escape_html(reportTitle.value || reportName.value)}</h2>
 		${subtitle || ''}
 		<table><thead><tr><th>#</th>${head}</tr></thead><tbody>${body}</tbody></table>
 		</body></html>`;
@@ -928,7 +990,7 @@ const doPrintWithSettings = (printSettings) => {
 	const subtitle = printSettings?.include_filters ? filtersHtmlForPrint(filters) : '';
 	if (typeof frappe?.render_grid === 'function') {
 		frappe.render_grid({
-			title: reportName.value,
+			title: reportTitle.value || reportName.value,
 			subtitle,
 			columns: printColumns(),
 			data: allPrintRows(),
@@ -1035,8 +1097,10 @@ onMounted(async () => {
 		return;
 	}
 	try {
-		await loadReportDefinition();
-		await runReport();
+		const saved = loadReportState(reportName.value);
+		await loadReportDefinition(saved);
+		await runReport(saved);
+		if (saved) await restoreReportState(saved);
 	} catch (error) {
 		errorMessage.value = error?.message || __('Failed to load report definition.');
 	}

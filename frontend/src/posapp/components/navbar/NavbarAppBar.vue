@@ -239,7 +239,11 @@ export default {
 		},
 
 		brandLogo() {
-			return this.companyImg || this.posLogo;
+			return (
+				this.companyImg ||
+				(typeof frappe !== "undefined" && frappe?.boot?.pos_app_logo) ||
+				this.posLogo
+			);
 		},
 
 		displayName() {

@@ -12,9 +12,9 @@
 						variant="text"
 						class="text-none"
 						prepend-icon="mdi-arrow-left"
-						@click="$emit('back')"
+						@click="goBack"
 					>
-						{{ __("Back to list") }}
+						{{ fromReport ? __("Back to report") : __("Back to list") }}
 					</v-btn>
 				</div>
 			</div>
@@ -334,6 +334,7 @@
 
 <script>
 import ShareDocumentDialog from "./ShareDocumentDialog.vue";
+import { cameFromReport } from "../../../utils/reportDocumentLinks";
 import { fieldIcon, totalIcon, isCodeColumn } from "./detailIcons";
 
 // Item columns holding money or measures always show two decimals.
@@ -373,7 +374,7 @@ export default {
 	},
 	emits: ["back", "navigate", "update:selectedKeys"],
 	data() {
-		return { shareOpen: false };
+		return { shareOpen: false, fromReport: cameFromReport() };
 	},
 	computed: {
 		metaTiles() {
@@ -406,6 +407,10 @@ export default {
 	},
 	methods: {
 		isCodeColumn,
+		goBack() {
+			if (this.fromReport && this.$router) this.$router.back();
+			else this.$emit("back");
+		},
 		rowKey(row, idx) {
 			return String(row?.name || row?.item_code || idx);
 		},

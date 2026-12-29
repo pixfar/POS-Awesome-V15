@@ -38,7 +38,7 @@ website_redirects = [
 
 # Early boot cover: hide the empty Frappe desk shell (sidebar + blank page)
 # as soon as /posapp is in the URL, before the Vue bundle finishes loading.
-app_include_js = ["/assets/posawesome/js/posapp_boot.js"]
+app_include_js = ["/assets/posawesome/js/posapp_boot.js?v=2"]
 app_include_css = ["/assets/posawesome/css/posapp_boot.css"]
 
 # include js, css files in header of web template
